@@ -1,6 +1,6 @@
 # Banco de Pruebas de clorofila y Eutrofizacion con ESP32
 
-Este proyecto está desarrollado por  @brianjavierbm-debug, @ivancapdea, @eduOliva989
+Este proyecto está desarrollado por  @brianjavierbm-debug, @ivancapdea, @eduOliva989, @DanielCarmonaOc
 # 🌊 Banco de Pruebas IoT: Detección Temprana de Clorofila y Prevención de Eutrofización
 
 ## 📝 Descripción del Proyecto
