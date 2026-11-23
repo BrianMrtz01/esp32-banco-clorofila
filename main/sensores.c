@@ -1,131 +1,162 @@
 // ============================================================
-//  sensores.c  -  NIR + turbidez (ADC1) y temperatura (DS18B20)
+//  sensores.c  -  lectura real del hardware
 // ------------------------------------------------------------
-//  Cada canal analogico se muestrea N veces, se descartan el
-//  maximo y el minimo y se promedia (filtro de recorte).
+//  Ciclo de medida completo:
+//     1. todo apagado        -> OSCURO   (luz ambiente)
+//     2. LED rojo encendido  -> ROJO
+//     3. LED verde encendido -> VERDE
+//     4. turbidez (SEN0189)
+//     5. temperatura (DS18B20 por 1-Wire)
 //
-//  Indice Clorofila Corregido = NIR - k * Turbidez
-//  Se le resta ademas el cero base medido con la Muestra A.
+//  El DS18B20 se habla a mano, sin librerias externas, para no
+//  depender de componentes que haya que descargar.
 // ============================================================
 
-#include <math.h>
+#include <string.h>
 
 #include "sensores.h"
-#include "calibracion.h"
-#include "esp_adc/adc_oneshot.h"
 #include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
 #include "esp_rom_sys.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
-static const char *TAG = "sens";
+static const char *TAG = "sensores";
 
-#define N_MUESTRAS      32
-#define N_CAL_CERO      10        // lecturas para calibrar el cero
+// ============================================================
+//  PINES  -  cambiar aqui cuando esten decididos
+// ============================================================
+// Canales de ADC1. Equivalencia en el ESP32:
+//   CH0=GPIO36  CH3=GPIO39  CH4=GPIO32  CH5=GPIO33
+//   CH6=GPIO34  CH7=GPIO35
+// OJO: tienen que ser de ADC1. El ADC2 no funciona con Wi-Fi.
+#define CH_LDR          ADC_CHANNEL_0    // ASIGNAR_PIN
+#define CH_TURBIDEZ     ADC_CHANNEL_3    // ASIGNAR_PIN
 
-static adc_oneshot_unit_handle_t s_adc = NULL;
-static adc_channel_t s_ch_nir, s_ch_turb;
-static portMUX_TYPE  s_mux = portMUX_INITIALIZER_UNLOCKED;
+// Salidas digitales para los dos colores del LED RGB
+#define PIN_LED_ROJO    GPIO_NUM_25      // ASIGNAR_PIN
+#define PIN_LED_VERDE   GPIO_NUM_26      // ASIGNAR_PIN
 
+// 1-Wire del DS18B20. NO puede ser 34-39 (son solo entrada).
+#define PIN_DS18B20     GPIO_NUM_4       // ASIGNAR_PIN
+
+// ============================================================
+//  AJUSTES
+// ============================================================
+// Cuantas lecturas de ADC se promedian en cada medida.
+// El ADC del ESP32 es ruidoso: sin esto, las lecturas bailan.
+#define N_PROMEDIO      64
+
+// Espera entre encender un LED y medir. El LDR es lento:
+// tarda decenas de ms en estabilizarse y arrastra "memoria"
+// de la luz anterior.
+#define ESPERA_LDR_MS   200
+
+// Cableado del LDR que damos por supuesto:
+//     3V3 ---- LDR ---- (pin ADC) ---- 10k ---- GND
+// Con ese orden, MAS luz = MAS lectura.
+// Si lo cableas al reves, pon esto a 1.
+#define INVERTIR_LDR    0
+
+static adc_oneshot_unit_handle_t s_adc;
+static muestra_t                 s_ultima;
+static SemaphoreHandle_t         s_mtx;
+
+// ============================================================
+//  1-Wire a pelo (DS18B20)
 // ------------------------------------------------------------
-//  ADC
-// ------------------------------------------------------------
-static esp_err_t adc_canal(int gpio, adc_channel_t *canal)
+//  El pin se configura en drenador abierto: poner un 0 tira la
+//  linea abajo, poner un 1 la suelta y la resistencia de 4,7k
+//  la sube. Esa resistencia es OBLIGATORIA, no es opcional.
+// ============================================================
+static portMUX_TYPE s_ow_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static inline void ow_bajo(void)  { gpio_set_level(PIN_DS18B20, 0); }
+static inline void ow_libre(void) { gpio_set_level(PIN_DS18B20, 1); }
+
+static void ow_init(void)
 {
-    adc_unit_t unidad;
-    esp_err_t err = adc_oneshot_io_to_channel(gpio, &unidad, canal);
-    if (err != ESP_OK) return err;
-    if (unidad != ADC_UNIT_1) {
-        ESP_LOGE(TAG, "GPIO%d no es ADC1", gpio);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    adc_oneshot_chan_cfg_t cfg = {
-        .atten    = ADC_ATTEN_DB_12,      // rango ~0..3,1 V
-        .bitwidth = ADC_BITWIDTH_DEFAULT,
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << PIN_DS18B20,
+        .mode         = GPIO_MODE_INPUT_OUTPUT_OD,
+        .pull_up_en   = GPIO_PULLUP_ENABLE,
     };
-    return adc_oneshot_config_channel(s_adc, *canal, &cfg);
+    gpio_config(&io);
+    ow_libre();
 }
-
-// Promedio recortado: quita el mayor y el menor
-static int32_t leer_adc(adc_channel_t canal)
-{
-    int32_t suma = 0, mn = INT32_MAX, mx = INT32_MIN;
-    int validas = 0;
-
-    for (int i = 0; i < N_MUESTRAS; i++) {
-        int v;
-        if (adc_oneshot_read(s_adc, canal, &v) != ESP_OK) continue;
-        suma += v;
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-        validas++;
-        esp_rom_delay_us(200);
-    }
-
-    if (validas < 3) return -1;
-    return (suma - mn - mx) / (validas - 2);
-}
-
-// ------------------------------------------------------------
-//  DS18B20 por bit-banging (un solo sensor en el bus)
-// ------------------------------------------------------------
-static inline void ow_bajo(void)  { gpio_set_level(SENS_GPIO_TEMP, 0); }
-static inline void ow_libre(void) { gpio_set_level(SENS_GPIO_TEMP, 1); }
-static inline int  ow_nivel(void) { return gpio_get_level(SENS_GPIO_TEMP); }
 
 static bool ow_reset(void)
 {
-    portENTER_CRITICAL(&s_mux);
-    ow_bajo();  esp_rom_delay_us(480);
-    ow_libre(); esp_rom_delay_us(70);
-    bool presente = (ow_nivel() == 0);
-    portEXIT_CRITICAL(&s_mux);
+    bool presencia;
+
+    // Los tiempos son criticos: si FreeRTOS nos interrumpe en
+    // medio, el DS18B20 no entiende nada. De ahi la seccion
+    // critica.
+    portENTER_CRITICAL(&s_ow_mux);
+    ow_bajo();
+    esp_rom_delay_us(480);
+    ow_libre();
+    esp_rom_delay_us(70);
+    presencia = (gpio_get_level(PIN_DS18B20) == 0);
+    portEXIT_CRITICAL(&s_ow_mux);
+
     esp_rom_delay_us(410);
-    return presente;
+    return presencia;
 }
 
-static void ow_escribir_bit(int b)
+static void ow_escribir_bit(int bit)
 {
-    portENTER_CRITICAL(&s_mux);
+    portENTER_CRITICAL(&s_ow_mux);
     ow_bajo();
-    esp_rom_delay_us(b ? 6 : 60);
+    esp_rom_delay_us(bit ? 6 : 60);
     ow_libre();
-    esp_rom_delay_us(b ? 64 : 10);
-    portEXIT_CRITICAL(&s_mux);
+    esp_rom_delay_us(bit ? 64 : 10);
+    portEXIT_CRITICAL(&s_ow_mux);
 }
 
 static int ow_leer_bit(void)
 {
-    portENTER_CRITICAL(&s_mux);
-    ow_bajo();  esp_rom_delay_us(3);
-    ow_libre(); esp_rom_delay_us(10);
-    int b = ow_nivel();
-    portEXIT_CRITICAL(&s_mux);
-    esp_rom_delay_us(53);
+    int b;
+
+    portENTER_CRITICAL(&s_ow_mux);
+    ow_bajo();
+    esp_rom_delay_us(6);
+    ow_libre();
+    esp_rom_delay_us(9);
+    b = gpio_get_level(PIN_DS18B20);
+    portEXIT_CRITICAL(&s_ow_mux);
+
+    esp_rom_delay_us(55);
     return b;
 }
 
-static void ow_escribir(uint8_t v)
+static void ow_escribir_byte(uint8_t b)
 {
-    for (int i = 0; i < 8; i++) ow_escribir_bit((v >> i) & 1);
+    for (int i = 0; i < 8; i++) {
+        ow_escribir_bit(b & 0x01);
+        b >>= 1;
+    }
 }
 
-static uint8_t ow_leer(void)
+static uint8_t ow_leer_byte(void)
 {
-    uint8_t v = 0;
-    for (int i = 0; i < 8; i++) v |= (uint8_t)(ow_leer_bit() << i);
-    return v;
+    uint8_t b = 0;
+    for (int i = 0; i < 8; i++) {
+        if (ow_leer_bit()) b |= (1 << i);
+    }
+    return b;
 }
 
-static uint8_t crc8(const uint8_t *d, int n)
+// CRC de Dallas, para descartar lecturas corruptas
+static uint8_t ow_crc8(const uint8_t *d, int n)
 {
     uint8_t crc = 0;
-    for (int i = 0; i < n; i++) {
-        uint8_t b = d[i];
-        for (int j = 0; j < 8; j++) {
-            uint8_t mix = (crc ^ b) & 1;
+    while (n--) {
+        uint8_t b = *d++;
+        for (int i = 0; i < 8; i++) {
+            uint8_t mix = (crc ^ b) & 0x01;
             crc >>= 1;
             if (mix) crc ^= 0x8C;
             b >>= 1;
@@ -134,114 +165,180 @@ static uint8_t crc8(const uint8_t *d, int n)
     return crc;
 }
 
-static float leer_temperatura(void)
+static bool ds18b20_leer(float *temp)
 {
-    if (!ow_reset()) return NAN;
-    ow_escribir(0xCC);                 // SKIP ROM
-    ow_escribir(0x44);                 // CONVERT T
-    vTaskDelay(pdMS_TO_TICKS(750));    // 12 bits => 750 ms
+    // 0xCC = "saltar ROM": vale porque solo hay un sensor
+    //        en el bus. Con dos habria que direccionarlos.
+    // 0x44 = "convierte temperatura"
+    if (!ow_reset()) return false;
+    ow_escribir_byte(0xCC);
+    ow_escribir_byte(0x44);
 
-    if (!ow_reset()) return NAN;
-    ow_escribir(0xCC);
-    ow_escribir(0xBE);                 // READ SCRATCHPAD
+    // A 12 bits la conversion tarda hasta 750 ms.
+    // Bloquea la tarea de muestreo, pero no pasa nada: esa
+    // tarea no tiene otra cosa que hacer, y el periodo son 5 s.
+    vTaskDelay(pdMS_TO_TICKS(750));
 
-    uint8_t sp[9];
-    for (int i = 0; i < 9; i++) sp[i] = ow_leer();
+    // 0xBE = "dame el scratchpad" (9 bytes)
+    if (!ow_reset()) return false;
+    ow_escribir_byte(0xCC);
+    ow_escribir_byte(0xBE);
 
-    if (crc8(sp, 8) != sp[8]) {
-        ESP_LOGW(TAG, "CRC DS18B20 incorrecto");
-        return NAN;
+    uint8_t d[9];
+    for (int i = 0; i < 9; i++) d[i] = ow_leer_byte();
+
+    if (ow_crc8(d, 8) != d[8]) {
+        ESP_LOGW(TAG, "CRC del DS18B20 incorrecto, descarto lectura");
+        return false;
     }
 
-    int16_t raw = (int16_t)((sp[1] << 8) | sp[0]);
-    float t = raw / 16.0f;
-    if (t < -55.0f || t > 125.0f || raw == 0x0550) return NAN;  // 85 C = reset de fabrica
-    return t;
+    int16_t crudo = (int16_t)((d[1] << 8) | d[0]);
+    *temp = crudo / 16.0f;
+    return true;
 }
 
-// ------------------------------------------------------------
+// ============================================================
+//  ADC
+// ============================================================
+static int32_t leer_adc(adc_channel_t canal)
+{
+    int32_t suma = 0;
+    int v;
+
+    for (int i = 0; i < N_PROMEDIO; i++) {
+        if (adc_oneshot_read(s_adc, canal, &v) != ESP_OK) return -1;
+        suma += v;
+    }
+    return suma / N_PROMEDIO;
+}
+
+static int32_t leer_ldr(void)
+{
+    int32_t v = leer_adc(CH_LDR);
+    if (v < 0) return -1;
+#if INVERTIR_LDR
+    v = 4095 - v;
+#endif
+    return v;
+}
+
+// ============================================================
 //  API
-// ------------------------------------------------------------
+// ============================================================
 esp_err_t sensores_init(void)
 {
-    adc_oneshot_unit_init_cfg_t u = { .unit_id = ADC_UNIT_1 };
-    ESP_ERROR_CHECK(adc_oneshot_new_unit(&u, &s_adc));
+    s_mtx = xSemaphoreCreateMutex();
+    if (s_mtx == NULL) return ESP_ERR_NO_MEM;
 
-    ESP_ERROR_CHECK(adc_canal(SENS_GPIO_NIR,      &s_ch_nir));
-    ESP_ERROR_CHECK(adc_canal(SENS_GPIO_TURBIDEZ, &s_ch_turb));
+    // --- ADC1 ---
+    adc_oneshot_unit_init_cfg_t uni = { .unit_id = ADC_UNIT_1 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&uni, &s_adc));
 
+    adc_oneshot_chan_cfg_t ch = {
+        .atten    = ADC_ATTEN_DB_12,   // rango hasta ~3,1 V
+        .bitwidth = ADC_BITWIDTH_DEFAULT,
+    };
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, CH_LDR,      &ch));
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, CH_TURBIDEZ, &ch));
+
+    // --- LEDs ---
     gpio_config_t io = {
-        .pin_bit_mask = 1ULL << SENS_GPIO_TEMP,
-        .mode         = GPIO_MODE_INPUT_OUTPUT_OD,
-        .pull_up_en   = GPIO_PULLUP_ENABLE,   // ayuda; pon igualmente el 4k7 externo
+        .pin_bit_mask = (1ULL << PIN_LED_ROJO) | (1ULL << PIN_LED_VERDE),
+        .mode         = GPIO_MODE_OUTPUT,
     };
     ESP_ERROR_CHECK(gpio_config(&io));
-    ow_libre();
+    gpio_set_level(PIN_LED_ROJO,  0);
+    gpio_set_level(PIN_LED_VERDE, 0);
 
-    ESP_LOGI(TAG, "sensores listos (NIR=GPIO%d, turb=GPIO%d, temp=GPIO%d)",
-             SENS_GPIO_NIR, SENS_GPIO_TURBIDEZ, SENS_GPIO_TEMP);
-    return ESP_OK;
-}
-
-esp_err_t sensores_leer_crudo(medida_cruda_t *m)
-{
-    if (m == NULL || s_adc == NULL) return ESP_ERR_INVALID_STATE;
-
-    m->nir           = leer_adc(s_ch_nir);
-    m->turbidez      = leer_adc(s_ch_turb);
-    m->temperatura_c = leer_temperatura();
-
-    if (m->nir < 0 || m->turbidez < 0) return ESP_FAIL;
-    return ESP_OK;
-}
-
-esp_err_t sensores_medir(resultado_t *r)
-{
-    if (r == NULL) return ESP_ERR_INVALID_ARG;
-
-    medida_cruda_t m;
-    esp_err_t err = sensores_leer_crudo(&m);
-    if (err != ESP_OK) return err;
-
-    calib_t cal;
-    calibracion_get(&cal);
-
-    float indice = ((float)m.nir - cal.k * (float)m.turbidez) - (float)cal.cero_base;
-    if (indice < 0.0f) indice = 0.0f;   // ruido por debajo del cero
-
-    r->indice         = indice;
-    r->nir_crudo      = m.nir;
-    r->turbidez_cruda = m.turbidez;
-    r->temperatura_c  = isnan(m.temperatura_c) ? -127.0f : m.temperatura_c;
-    r->alarma         = (indice >= (float)cal.umbral_alarma);
-
-    ESP_LOGI(TAG, "NIR=%ld turb=%ld T=%.1f -> indice=%.1f %s",
-             (long)m.nir, (long)m.turbidez, r->temperatura_c, indice,
-             r->alarma ? "[ALARMA]" : "");
-    return ESP_OK;
-}
-
-esp_err_t sensores_calibrar_cero(void)
-{
-    calib_t cal;
-    calibracion_get(&cal);
-
-    float acum = 0;
-    int   ok   = 0;
-
-    for (int i = 0; i < N_CAL_CERO; i++) {
-        int32_t nir  = leer_adc(s_ch_nir);
-        int32_t turb = leer_adc(s_ch_turb);
-        if (nir >= 0 && turb >= 0) {
-            acum += (float)nir - cal.k * (float)turb;
-            ok++;
-        }
-        vTaskDelay(pdMS_TO_TICKS(200));
+    // --- DS18B20 ---
+    ow_init();
+    if (!ow_reset()) {
+        ESP_LOGW(TAG, "el DS18B20 no responde. Comprueba la "
+                      "resistencia de 4,7k y el pin %d", PIN_DS18B20);
+    } else {
+        ESP_LOGI(TAG, "DS18B20 detectado");
     }
 
-    if (ok == 0) return ESP_FAIL;
+    ESP_LOGI(TAG, "sensores listos");
+    return ESP_OK;
+}
 
-    int32_t cero = (int32_t)lroundf(acum / ok);
-    ESP_LOGI(TAG, "cero medido con %d lecturas: %ld", ok, (long)cero);
-    return calibracion_set_cero(cero);
+esp_err_t sensores_leer(muestra_t *out)
+{
+    if (out == NULL) return ESP_ERR_INVALID_ARG;
+
+    // --- 1. OSCURO: cuanta luz ambiente esta entrando ---
+    gpio_set_level(PIN_LED_ROJO,  0);
+    gpio_set_level(PIN_LED_VERDE, 0);
+    vTaskDelay(pdMS_TO_TICKS(ESPERA_LDR_MS));
+    out->oscuro = leer_ldr();
+
+    // --- 2. ROJO ---
+    gpio_set_level(PIN_LED_ROJO, 1);
+    vTaskDelay(pdMS_TO_TICKS(ESPERA_LDR_MS));
+    out->rojo = leer_ldr();
+    gpio_set_level(PIN_LED_ROJO, 0);
+
+    // --- 3. VERDE ---
+    // Esperamos antes de encender para que el LDR se olvide
+    // del rojo anterior.
+    vTaskDelay(pdMS_TO_TICKS(ESPERA_LDR_MS));
+    gpio_set_level(PIN_LED_VERDE, 1);
+    vTaskDelay(pdMS_TO_TICKS(ESPERA_LDR_MS));
+    out->verde = leer_ldr();
+    gpio_set_level(PIN_LED_VERDE, 0);
+
+    // --- 4. TURBIDEZ ---
+    out->turbidez = leer_adc(CH_TURBIDEZ);
+
+    // --- 5. TEMPERATURA ---
+    out->temp_valida = ds18b20_leer(&out->temperatura_c);
+    if (!out->temp_valida) out->temperatura_c = 0.0f;
+
+    if (out->oscuro < 0 || out->rojo < 0 ||
+        out->verde  < 0 || out->turbidez < 0) {
+        ESP_LOGE(TAG, "fallo leyendo el ADC");
+        return ESP_FAIL;
+    }
+
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    s_ultima = *out;
+    xSemaphoreGive(s_mtx);
+
+    return ESP_OK;
+}
+
+void sensores_ultima(muestra_t *out)
+{
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    *out = s_ultima;
+    xSemaphoreGive(s_mtx);
+}
+
+float sensores_indice_bruto(const muestra_t *m)
+{
+    if (m == NULL) return 0.0f;
+
+    // Restar el oscuro quita la luz ambiente y la corriente de
+    // reposo del sensor. Es lo que hace que el montaje funcione
+    // sin caja totalmente estanca.
+    float rojo  = (float)(m->rojo  - m->oscuro);
+    float verde = (float)(m->verde - m->oscuro);
+
+    if (rojo  < 0.0f) rojo  = 0.0f;
+    if (verde < 0.0f) verde = 0.0f;
+
+    float suma = verde + rojo;
+    if (suma < 1.0f) return 0.0f;
+
+    return (verde - rojo) / suma;
+}
+
+float sensores_turbidez_norm(const muestra_t *m)
+{
+    if (m == NULL) return 0.0f;
+    float t = (float)m->turbidez / 4095.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return t;
 }

@@ -8,7 +8,7 @@ idf_component_register(
          # optional, add here public include directories
     PRIV_INCLUDE_DIRS   
          # optional, add here private include directories
-    REQUIRES nvs_flash esp_wifi esp_netif esp_event esp_http_server mqtt json
+    REQUIRES nvs_flash esp_adc driver esp_wifi esp_netif esp_event esp_http_server mqtt json
          # optional, list the public requirements (component names)
     PRIV_REQUIRES      
          # optional, list the private requirements
