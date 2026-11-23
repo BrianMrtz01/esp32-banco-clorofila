@@ -1,13 +1,15 @@
 // ============================================================
 //  servidor_web.c  -  pagina de configuracion
 // ------------------------------------------------------------
-//  Sirve una pagina HTML con dos formularios:
-//    - credenciales Wi-Fi
-//    - parametros de calibracion
+//  Sirve una pagina HTML con:
+//    - el estado de la red y la lectura actual
+//    - dos botones de calibracion asistida
+//    - el formulario del Wi-Fi
+//    - el formulario de calibracion manual
 //
-//  Permite recalibrar el banco SIN recompilar ni conectar el
-//  cable USB. Util en la demo: el tribunal puede ver como se
-//  cambia un umbral desde el movil.
+//  Permite calibrar el banco SIN recompilar ni conectar el
+//  cable. En la demo, el tribunal puede ver como se recalibra
+//  desde el movil.
 // ============================================================
 
 #include <string.h>
@@ -15,6 +17,7 @@
 
 #include "servidor_web.h"
 #include "calibracion.h"
+#include "sensores.h"
 #include "red.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -26,9 +29,9 @@ static const char *TAG = "web";
 
 static httpd_handle_t s_srv = NULL;
 
-// Buffer de la pagina. Es static (no local) porque la pila de
-// la tarea del servidor es pequena y 2 KB no caben ahi.
-static char s_html[2600];
+// La pagina se monta en un buffer static (no local) porque la
+// pila de la tarea del servidor es pequena y 3 KB no caben.
+static char s_html[3000];
 
 // ------------------------------------------------------------
 //  Decodifica %20, %2F, + ... de los formularios HTML
@@ -59,6 +62,9 @@ static esp_err_t h_raiz(httpd_req_t *req)
     calib_t cal;
     calibracion_get(&cal);
 
+    muestra_t ult;
+    sensores_ultima(&ult);
+
     char ssid[33] = { 0 };
     char pass[65] = { 0 };
     red_leer_credenciales(ssid, sizeof(ssid), pass, sizeof(pass));
@@ -74,28 +80,43 @@ static esp_err_t h_raiz(httpd_req_t *req)
         "h2{font-size:17px;margin:22px 0 8px}"
         "label{display:block;margin:10px 0 3px;font-size:14px}"
         "input{width:100%%;padding:7px;box-sizing:border-box;font-size:15px}"
-        "button{width:100%%;padding:11px;margin-top:14px;font-size:15px;"
+        "button{width:100%%;padding:11px;margin-top:10px;font-size:15px;"
         "background:#1d9e75;color:#fff;border:0;border-radius:6px}"
-        ".e{background:#eee;padding:9px;border-radius:6px;font-size:14px}"
+        ".e{background:#eee;padding:9px;border-radius:6px;font-size:14px;margin-top:8px}"
         "</style></head><body>"
         "<h1 style='font-size:20px'>Banco de clorofila</h1>"
+
         "<div class='e'>Estado: <b>%s</b><br>IP: %s</div>"
+
+        "<div class='e'>Lectura actual<br>"
+        "Rojo: %ld &nbsp; Verde: %ld &nbsp; Turbidez: %ld<br>"
+        "Indice bruto: <b>%.4f</b></div>"
+
+        "<h2>Calibracion asistida</h2>"
+        "<form method='POST' action='/cero'>"
+        "<button>1. Fijar cero (Muestra A: agua destilada)</button></form>"
+        "<form method='POST' action='/calibrark'>"
+        "<button>2. Calibrar k (Muestra B: con sedimento)</button></form>"
 
         "<h2>Wi-Fi</h2><form method='POST' action='/wifi'>"
         "<label>Red (SSID)</label><input name='ssid' value='%s'>"
         "<label>Contrasena</label><input name='pass' type='password' value='%s'>"
         "<button>Guardar y reiniciar</button></form>"
 
-        "<h2>Calibracion</h2><form method='POST' action='/calib'>"
-        "<label>Cero base (Muestra A)</label><input name='cero' value='%ld'>"
-        "<label>Factor k (turbidez)</label><input name='k' value='%.3f'>"
-        "<label>Umbral de alarma</label><input name='umbral' value='%ld'>"
+        "<h2>Calibracion manual</h2><form method='POST' action='/calib'>"
+        "<label>Cero base</label><input name='cero' value='%.4f'>"
+        "<label>Factor k</label><input name='k' value='%.4f'>"
+        "<label>Umbral de alarma (0 a 1)</label><input name='umbral' value='%.3f'>"
         "<label>Periodo de muestreo (ms)</label><input name='periodo' value='%ld'>"
         "<label>Temperatura de riesgo (C)</label><input name='trisk' value='%.1f'>"
         "<button>Guardar calibracion</button></form>"
+
         "</body></html>",
-        red_estado_texto(), ip, ssid, pass,
-        (long)cal.cero_base, cal.k, (long)cal.umbral_alarma,
+        red_estado_texto(), ip,
+        (long)ult.rojo, (long)ult.verde, (long)ult.turbidez,
+        sensores_indice_bruto(&ult),
+        ssid, pass,
+        cal.cero_base, cal.k, cal.umbral_alarma,
         (long)cal.periodo_ms, cal.temp_riesgo);
 
     httpd_resp_set_type(req, "text/html");
@@ -103,7 +124,7 @@ static esp_err_t h_raiz(httpd_req_t *req)
 }
 
 // ------------------------------------------------------------
-//  Lee el cuerpo de un POST a un buffer
+//  Utilidades para los POST
 // ------------------------------------------------------------
 static int leer_cuerpo(httpd_req_t *req, char *buf, size_t len)
 {
@@ -117,13 +138,77 @@ static int leer_cuerpo(httpd_req_t *req, char *buf, size_t len)
     return leido;
 }
 
-// Saca un campo del formulario y lo decodifica
 static bool campo(const char *cuerpo, const char *clave,
                   char *out, size_t len)
 {
     if (httpd_query_key_value(cuerpo, clave, out, len) != ESP_OK) return false;
     url_decode(out);
     return true;
+}
+
+static void volver_a_inicio(httpd_req_t *req)
+{
+    // 303 = "mira en otro sitio": devuelve a la pagina principal
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/");
+    httpd_resp_sendstr(req, "");
+}
+
+// ------------------------------------------------------------
+//  POST /cero   ->  fija el cero con la lectura actual
+//  Se pulsa con la Muestra A (agua destilada) dentro.
+// ------------------------------------------------------------
+static esp_err_t h_cero(httpd_req_t *req)
+{
+    muestra_t m;
+    sensores_ultima(&m);
+
+    float bruto = sensores_indice_bruto(&m);
+    calibracion_set_cero(bruto);
+
+    ESP_LOGI(TAG, "cero fijado en %.4f", bruto);
+
+    volver_a_inicio(req);
+    return ESP_OK;
+}
+
+// ------------------------------------------------------------
+//  POST /calibrark  ->  calcula k con la lectura actual
+//  Se pulsa con la Muestra B (sedimento, cero algas) dentro.
+//
+//  Queremos que el indice corregido de 0:
+//      0 = bruto - cero - k * turbidez
+//  Despejando:
+//      k = (bruto - cero) / turbidez
+// ------------------------------------------------------------
+static esp_err_t h_calibrark(httpd_req_t *req)
+{
+    muestra_t m;
+    sensores_ultima(&m);
+
+    calib_t cal;
+    calibracion_get(&cal);
+
+    float bruto = sensores_indice_bruto(&m);
+    float turb  = sensores_turbidez_norm(&m);
+
+    if (turb < 0.05f) {
+        // Sin turbidez apreciable estariamos dividiendo por
+        // casi cero y saldria una k absurda.
+        httpd_resp_set_type(req, "text/html");
+        return httpd_resp_sendstr(req,
+            "<meta charset='utf-8'><p>Turbidez demasiado baja para "
+            "calibrar k. Usa la Muestra B (agua con sedimento). "
+            "<a href='/'>Volver</a>");
+    }
+
+    float k = (bruto - cal.cero_base) / turb;
+    calibracion_set_k(k);
+
+    ESP_LOGI(TAG, "k calibrada: %.4f (bruto=%.4f turb=%.3f)", k, bruto, turb);
+
+    volver_a_inicio(req);
+    return ESP_OK;
 }
 
 // ------------------------------------------------------------
@@ -151,7 +236,7 @@ static esp_err_t h_wifi(httpd_req_t *req)
     if (ssid[0] == '\0') {
         httpd_resp_set_type(req, "text/html");
         return httpd_resp_sendstr(req,
-            "<meta charset='utf-8'><p>El SSID no puede estar vacio."
+            "<meta charset='utf-8'><p>El SSID no puede estar vacio. "
             "<a href='/'>Volver</a>");
     }
 
@@ -168,11 +253,11 @@ static esp_err_t h_wifi(httpd_req_t *req)
 }
 
 // ------------------------------------------------------------
-//  POST /calib
+//  POST /calib  ->  calibracion manual
 // ------------------------------------------------------------
 static esp_err_t h_calib(httpd_req_t *req)
 {
-    char cuerpo[200];
+    char cuerpo[220];
     if (leer_cuerpo(req, cuerpo, sizeof(cuerpo)) < 0) {
         httpd_resp_send_500(req);
         return ESP_FAIL;
@@ -180,18 +265,16 @@ static esp_err_t h_calib(httpd_req_t *req)
 
     char v[24];
 
-    if (campo(cuerpo, "cero",    v, sizeof(v))) calibracion_set_cero(atol(v));
-    if (campo(cuerpo, "k",       v, sizeof(v))) calibracion_set_k(atof(v));
-    if (campo(cuerpo, "umbral",  v, sizeof(v))) calibracion_set_umbral(atol(v));
+    if (campo(cuerpo, "cero",    v, sizeof(v))) calibracion_set_cero((float)atof(v));
+    if (campo(cuerpo, "k",       v, sizeof(v))) calibracion_set_k((float)atof(v));
+    if (campo(cuerpo, "umbral",  v, sizeof(v))) calibracion_set_umbral((float)atof(v));
     if (campo(cuerpo, "periodo", v, sizeof(v))) calibracion_set_periodo(atol(v));
-    if (campo(cuerpo, "trisk",   v, sizeof(v))) calibracion_set_temp_riesgo(atof(v));
+    if (campo(cuerpo, "trisk",   v, sizeof(v))) calibracion_set_temp_riesgo((float)atof(v));
 
     ESP_LOGI(TAG, "calibracion actualizada desde la web");
 
-    // 303 = "mira en otro sitio": vuelve a la pagina principal
-    httpd_resp_set_status(req, "303 See Other");
-    httpd_resp_set_hdr(req, "Location", "/");
-    return httpd_resp_sendstr(req, "");
+    volver_a_inicio(req);
+    return ESP_OK;
 }
 
 // ------------------------------------------------------------
@@ -202,7 +285,7 @@ esp_err_t servidor_web_iniciar(void)
     if (s_srv != NULL) return ESP_OK;
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.stack_size      = 6144;
+    cfg.stack_size       = 6144;
     cfg.lru_purge_enable = true;
 
     esp_err_t err = httpd_start(&s_srv, &cfg);
@@ -212,14 +295,20 @@ esp_err_t servidor_web_iniciar(void)
         return err;
     }
 
-    httpd_uri_t u_raiz  = { .uri = "/",       .method = HTTP_GET,
-                            .handler = h_raiz  };
-    httpd_uri_t u_wifi  = { .uri = "/wifi",   .method = HTTP_POST,
-                            .handler = h_wifi  };
-    httpd_uri_t u_calib = { .uri = "/calib",  .method = HTTP_POST,
-                            .handler = h_calib };
+    httpd_uri_t u_raiz  = { .uri = "/",          .method = HTTP_GET,
+                            .handler = h_raiz      };
+    httpd_uri_t u_cero  = { .uri = "/cero",      .method = HTTP_POST,
+                            .handler = h_cero      };
+    httpd_uri_t u_calk  = { .uri = "/calibrark", .method = HTTP_POST,
+                            .handler = h_calibrark };
+    httpd_uri_t u_wifi  = { .uri = "/wifi",      .method = HTTP_POST,
+                            .handler = h_wifi      };
+    httpd_uri_t u_calib = { .uri = "/calib",     .method = HTTP_POST,
+                            .handler = h_calib     };
 
     httpd_register_uri_handler(s_srv, &u_raiz);
+    httpd_register_uri_handler(s_srv, &u_cero);
+    httpd_register_uri_handler(s_srv, &u_calk);
     httpd_register_uri_handler(s_srv, &u_wifi);
     httpd_register_uri_handler(s_srv, &u_calib);
 

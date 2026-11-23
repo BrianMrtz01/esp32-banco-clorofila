@@ -1,3 +1,15 @@
+// ============================================================
+//  calibracion.c  -  parametros persistentes en NVS
+// ------------------------------------------------------------
+//  Guarda el cero, el factor k, el umbral, el periodo y la
+//  temperatura de riesgo. Sobreviven al apagado, asi que el
+//  banco no hay que recalibrarlo cada vez que se enchufa.
+//
+//  Los valores se mantienen ademas en RAM, protegidos con un
+//  mutex: varias tareas los leen a la vez y la telemetria
+//  puede escribirlos cuando ThingsBoard manda un cambio.
+// ============================================================
+
 #include <string.h>
 
 #include "calibracion.h"
@@ -11,9 +23,9 @@ static const char *TAG = "calib";
 
 #define NS "calib"
 
-#define DEF_CERO         0
-#define DEF_K            0.5f
-#define DEF_UMBRAL       600
+#define DEF_CERO         0.0f
+#define DEF_K            0.0f
+#define DEF_UMBRAL       0.30f
 #define DEF_PERIODO_MS   5000
 #define DEF_TEMP_RIESGO  22.0f
 
@@ -27,7 +39,7 @@ static esp_err_t guardar_i32(const char *clave, int32_t v)
     if (err != ESP_OK) return err;
 
     err = nvs_set_i32(h, clave, v);
-    if (err == ESP_OK) err = nvs_commit(h);
+    if (err == ESP_OK) err = nvs_commit(h);   // sin commit no se escribe
     nvs_close(h);
     return err;
 }
@@ -62,7 +74,8 @@ esp_err_t calibracion_init(void)
     s_mtx = xSemaphoreCreateMutex();
     if (s_mtx == NULL) return ESP_ERR_NO_MEM;
 
-    // 1) valores por defecto SIEMPRE primero
+    // 1) valores por defecto SIEMPRE primero, para que en el
+    //    primer arranque no se lea basura
     s_cal.cero_base     = DEF_CERO;
     s_cal.k             = DEF_K;
     s_cal.umbral_alarma = DEF_UMBRAL;
@@ -72,18 +85,18 @@ esp_err_t calibracion_init(void)
     // 2) si hay algo guardado, lo pisa
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i32(h, "cero",    &s_cal.cero_base);
-        nvs_get_i32(h, "umbral",  &s_cal.umbral_alarma);
         nvs_get_i32(h, "periodo", &s_cal.periodo_ms);
-        leer_float(h, "k",     &s_cal.k);
-        leer_float(h, "trisk", &s_cal.temp_riesgo);
+        leer_float(h, "cero",   &s_cal.cero_base);
+        leer_float(h, "k",      &s_cal.k);
+        leer_float(h, "umbral", &s_cal.umbral_alarma);
+        leer_float(h, "trisk",  &s_cal.temp_riesgo);
         nvs_close(h);
     } else {
         ESP_LOGW(TAG, "primer arranque: uso valores por defecto");
     }
 
-    ESP_LOGI(TAG, "cero=%ld  k=%.3f  umbral=%ld  periodo=%ld ms  trisk=%.1f C",
-             (long)s_cal.cero_base, s_cal.k, (long)s_cal.umbral_alarma,
+    ESP_LOGI(TAG, "cero=%.4f  k=%.4f  umbral=%.3f  periodo=%ld ms  trisk=%.1f C",
+             s_cal.cero_base, s_cal.k, s_cal.umbral_alarma,
              (long)s_cal.periodo_ms, s_cal.temp_riesgo);
 
     return ESP_OK;
@@ -96,14 +109,14 @@ void calibracion_get(calib_t *out)
     xSemaphoreGive(s_mtx);
 }
 
-esp_err_t calibracion_set_cero(int32_t v)
+esp_err_t calibracion_set_cero(float v)
 {
-    esp_err_t err = guardar_i32("cero", v);
+    esp_err_t err = guardar_float("cero", v);
     if (err == ESP_OK) {
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_cal.cero_base = v;
         xSemaphoreGive(s_mtx);
-        ESP_LOGI(TAG, "nuevo cero base: %ld", (long)v);
+        ESP_LOGI(TAG, "nuevo cero base: %.4f", v);
     }
     return err;
 }
@@ -115,19 +128,19 @@ esp_err_t calibracion_set_k(float v)
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_cal.k = v;
         xSemaphoreGive(s_mtx);
-        ESP_LOGI(TAG, "nueva k: %.3f", v);
+        ESP_LOGI(TAG, "nueva k: %.4f", v);
     }
     return err;
 }
 
-esp_err_t calibracion_set_umbral(int32_t v)
+esp_err_t calibracion_set_umbral(float v)
 {
-    esp_err_t err = guardar_i32("umbral", v);
+    esp_err_t err = guardar_float("umbral", v);
     if (err == ESP_OK) {
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_cal.umbral_alarma = v;
         xSemaphoreGive(s_mtx);
-        ESP_LOGI(TAG, "nuevo umbral: %ld", (long)v);
+        ESP_LOGI(TAG, "nuevo umbral: %.3f", v);
     }
     return err;
 }
@@ -153,6 +166,7 @@ esp_err_t calibracion_set_temp_riesgo(float v)
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_cal.temp_riesgo = v;
         xSemaphoreGive(s_mtx);
+        ESP_LOGI(TAG, "nueva temperatura de riesgo: %.1f C", v);
     }
     return err;
 }
