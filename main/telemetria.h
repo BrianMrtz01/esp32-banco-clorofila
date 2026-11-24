@@ -8,9 +8,13 @@
 typedef struct {
     float   indice;
     float   temperatura_c;
-    int32_t nir_crudo;
+    bool    temp_valida;
+    int32_t rojo_crudo;       // LDR con el LED rojo, ya sin la luz ambiente
+    int32_t verde_crudo;      // LDR con el LED verde, ya sin la luz ambiente
     int32_t turbidez_cruda;
-    bool    alarma;
+    float   turbidez_norm;    // 0 = agua limpia, 1 = opaca
+    bool    alarma;           // indice por encima del umbral
+    bool    riesgo;           // alarma y ademas agua por encima de temp_riesgo
 } resultado_t;
 
 esp_err_t telemetria_init(void);

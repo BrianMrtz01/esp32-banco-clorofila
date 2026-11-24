@@ -35,6 +35,13 @@ static const char *TAG = "sensores";
 #define CH_LDR          ADC_CHANNEL_0    // ASIGNAR_PIN
 #define CH_TURBIDEZ     ADC_CHANNEL_3    // ASIGNAR_PIN
 
+// El SEN0189 se alimenta a 5 V y saca hasta ~4,5 V. El pin del
+// ESP32 no aguanta mas de 3,3 V: hay que meter un divisor
+//     salida SEN0189 ---- 10k ----+---- 20k ---- GND
+//                                 |
+//                             pin ADC
+// (4,5 V * 20/30 = 3,0 V)
+
 // Salidas digitales para los dos colores del LED RGB
 #define PIN_LED_ROJO    GPIO_NUM_25      // ASIGNAR_PIN
 #define PIN_LED_VERDE   GPIO_NUM_26      // ASIGNAR_PIN
@@ -334,10 +341,17 @@ float sensores_indice_bruto(const muestra_t *m)
     return (verde - rojo) / suma;
 }
 
-float sensores_turbidez_norm(const muestra_t *m)
+float sensores_turbidez_norm(const muestra_t *m, float ref)
 {
     if (m == NULL) return 0.0f;
-    float t = (float)m->turbidez / 4095.0f;
+
+    // El SEN0189 da MENOS tension cuanto mas turbia esta el agua.
+    // Se compara con la lectura del agua limpia (ref, se guarda al
+    // fijar el cero con la Muestra A): 0 = como el agua limpia,
+    // 1 = opaca del todo. Sin referencia se usa el fondo de escala.
+    if (ref < 1.0f) ref = 4095.0f;
+
+    float t = (ref - (float)m->turbidez) / ref;
     if (t < 0.0f) t = 0.0f;
     if (t > 1.0f) t = 1.0f;
     return t;

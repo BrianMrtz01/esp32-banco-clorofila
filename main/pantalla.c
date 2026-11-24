@@ -1,32 +1,55 @@
 // ============================================================
-//  pantalla.c  -  Digilent Pmod OLED (SSD1306, 128x32, SPI)
+//  pantalla.c  -  OLED SSD1306 (modulo I2C o Pmod OLED SPI)
 // ------------------------------------------------------------
-//  Trabajamos sobre un buffer en RAM de 512 bytes (128x32/8)
+//  Trabajamos sobre un buffer en RAM (128 x alto / 8 bytes)
 //  y lo volcamos entero cada vez. Es lo mas simple y para
 //  refrescar cada medio segundo sobra.
 //
-//  La pantalla se organiza en 4 "paginas" de 8 pixeles de
-//  alto. La fuente es de 5x7, asi que cada caracter ocupa
-//  6 columnas (5 de dibujo + 1 de separacion) y entran 21
-//  caracteres por linea.
+//  La pantalla se organiza en "paginas" de 8 pixeles de alto
+//  (8 en la de 128x64, 4 en la de 128x32). Siempre hay 4 filas
+//  de texto: en la de 64 se dejan con una pagina de separacion.
+//  La fuente es de 5x7, asi que cada caracter ocupa 6 columnas
+//  (5 de dibujo + 1 de separacion) y entran 21 por linea.
 // ============================================================
 
 #include <string.h>
 #include <stdio.h>
 
 #include "pantalla.h"
-#include "driver/spi_master.h"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+// ============================================================
+//  TIPO DE PANTALLA
+//    1 = modulo SSD1306 de 0,96" por I2C (128x64, pines
+//        GND VCC SCL SDA), el de los hitos y las fotos
+//    0 = Digilent Pmod OLED por SPI (128x32)
+// ============================================================
+#define PANTALLA_I2C 1
+
+#if PANTALLA_I2C
+#include "driver/i2c_master.h"
+#else
+#include "driver/spi_master.h"
+#endif
+
 static const char *TAG = "pantalla";
 
 // ============================================================
 //  PINES  -  cambiar aqui cuando esten decididos
 // ============================================================
+#if PANTALLA_I2C
+
+#define PIN_SDA      GPIO_NUM_21
+#define PIN_SCL      GPIO_NUM_22
+#define DIR_OLED     0x3C          // algunos modulos vienen en 0x3D
+#define ALTO         64
+
+#else
+
 #define PIN_MOSI     GPIO_NUM_23   // ASIGNAR_PIN  (SDIN, pin 2 del Pmod)
 #define PIN_SCLK     GPIO_NUM_18   // ASIGNAR_PIN  (SCLK, pin 4)
 #define PIN_CS       GPIO_NUM_5    // ASIGNAR_PIN  (CS,   pin 1)
@@ -34,19 +57,28 @@ static const char *TAG = "pantalla";
 #define PIN_RES      GPIO_NUM_16   // ASIGNAR_PIN  (RES,  pin 8)
 #define PIN_VBATC    GPIO_NUM_27   // ASIGNAR_PIN  (VBATC, pin 9)
 #define PIN_VDDC     GPIO_NUM_14   // ASIGNAR_PIN  (VDDC,  pin 10)
+#define ALTO         32
 
 // VBATC y VDDC son control de alimentacion y son ACTIVOS A
 // NIVEL BAJO: poner un 0 enciende, poner un 1 apaga.
 // Si la pantalla no se enciende, prueba a invertirlos.
 
+#endif
+
 #define ANCHO        128
-#define PAGINAS      4
-#define TAM_BUFFER   (ANCHO * PAGINAS)   // 512 bytes
+#define PAGINAS      (ALTO / 8)
+#define FILAS        4
+#define TAM_BUFFER   (ANCHO * PAGINAS)   // 1024 bytes (64) o 512 (32)
 #define ANCHO_CHAR   6                   // 5 de fuente + 1 de hueco
 #define MAX_CHARS    (ANCHO / ANCHO_CHAR)
 
-static spi_device_handle_t s_spi;
-static uint8_t             s_fb[TAM_BUFFER];
+#if PANTALLA_I2C
+static i2c_master_dev_handle_t s_dev;
+static uint8_t                 s_tx[1 + TAM_BUFFER];
+#else
+static spi_device_handle_t     s_spi;
+#endif
+static uint8_t                 s_fb[TAM_BUFFER];
 
 // ============================================================
 //  Fuente 5x7, de ASCII 32 (espacio) a 90 ('Z')
@@ -115,12 +147,36 @@ static const uint8_t FUENTE[][5] = {
     {0x61,0x51,0x49,0x45,0x43}, // Z
 };
 
-#define CHAR_MIN 32
-#define CHAR_MAX 90
+// CHAR_MIN y CHAR_MAX ya existen en limits.h: nombres propios
+#define FUENTE_PRIMERO 32
+#define FUENTE_ULTIMO  90
 
 // ============================================================
-//  Envio por SPI
+//  Envio
 // ============================================================
+#if PANTALLA_I2C
+
+static bool s_hay_oled = true;
+
+static void enviar(const uint8_t *datos, size_t n, bool es_comando)
+{
+    if (!s_hay_oled) return;
+
+    // En I2C no hay pin D/C: el primer byte dice si lo que sigue
+    // son comandos (0x00) o pixeles (0x40)
+    s_tx[0] = es_comando ? 0x00 : 0x40;
+    memcpy(&s_tx[1], datos, n);
+
+    if (i2c_master_transmit(s_dev, s_tx, n + 1, 100) != ESP_OK) {
+        // Sin pantalla no se insiste: el resto del banco sigue igual
+        s_hay_oled = false;
+        ESP_LOGW(TAG, "la OLED no responde en 0x%02X (SDA %d, SCL %d)",
+                 DIR_OLED, PIN_SDA, PIN_SCL);
+    }
+}
+
+#else
+
 static void enviar(const uint8_t *datos, size_t n, bool es_comando)
 {
     gpio_set_level(PIN_DC, es_comando ? 0 : 1);
@@ -131,6 +187,8 @@ static void enviar(const uint8_t *datos, size_t n, bool es_comando)
     };
     spi_device_polling_transmit(s_spi, &t);
 }
+
+#endif
 
 static void comando(uint8_t c)
 {
@@ -153,19 +211,19 @@ void pantalla_limpiar(void)
 
 void pantalla_texto(int fila, const char *txt)
 {
-    if (fila < 0 || fila >= PAGINAS || txt == NULL) return;
+    if (fila < 0 || fila >= FILAS || txt == NULL) return;
 
     int col = 0;
-    uint8_t *p = &s_fb[fila * ANCHO];
+    uint8_t *p = &s_fb[fila * (PAGINAS / FILAS) * ANCHO];
 
     while (*txt && col < MAX_CHARS) {
         char c = *txt++;
 
         // minuscula -> mayuscula
         if (c >= 'a' && c <= 'z') c -= 32;
-        if (c < CHAR_MIN || c > CHAR_MAX) c = ' ';
+        if (c < FUENTE_PRIMERO || c > FUENTE_ULTIMO) c = ' ';
 
-        const uint8_t *g = FUENTE[c - CHAR_MIN];
+        const uint8_t *g = FUENTE[c - FUENTE_PRIMERO];
         int x = col * ANCHO_CHAR;
 
         for (int i = 0; i < 5; i++) p[x + i] = g[i];
@@ -180,10 +238,9 @@ void pantalla_texto(int fila, const char *txt)
 
 void pantalla_mostrar(void)
 {
-    comando2(0x21, 0);              // rango de columnas: 0..127
-    comando(ANCHO - 1);
-    comando2(0x22, 0);              // rango de paginas: 0..3
-    comando(PAGINAS - 1);
+    // Ventana de escritura: columnas 0..127 y todas las paginas
+    const uint8_t ventana[] = { 0x21, 0, ANCHO - 1, 0x22, 0, PAGINAS - 1 };
+    enviar(ventana, sizeof(ventana), true);
 
     enviar(s_fb, TAM_BUFFER, false);
 }
@@ -191,7 +248,40 @@ void pantalla_mostrar(void)
 // ============================================================
 //  Arranque
 // ============================================================
-esp_err_t pantalla_init(void)
+#if PANTALLA_I2C
+
+static void iniciar_hardware(void)
+{
+    i2c_master_bus_config_t bus = {
+        .i2c_port          = I2C_NUM_0,
+        .sda_io_num        = PIN_SDA,
+        .scl_io_num        = PIN_SCL,
+        .clk_source        = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t h_bus;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus, &h_bus));
+
+    i2c_device_config_t dev = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address  = DIR_OLED,
+        .scl_speed_hz    = 400000,
+    };
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(h_bus, &dev, &s_dev));
+
+    // El modulo lleva su propio regulador: no hay pines de
+    // alimentacion que controlar, solo esperar a que arranque
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    comando(0xAE);              // pantalla apagada
+    comando2(0x8D, 0x14);       // bomba de carga ON
+    comando2(0xD9, 0xF1);       // tiempos de precarga
+}
+
+#else
+
+static void iniciar_hardware(void)
 {
     // --- pines de control ---
     gpio_config_t io = {
@@ -242,16 +332,23 @@ esp_err_t pantalla_init(void)
 
     gpio_set_level(PIN_VBATC, 0);           // 5) alimentar VBAT
     vTaskDelay(pdMS_TO_TICKS(100));         //    los 100 ms son obligatorios
+}
 
-    // --- configuracion del panel 128x32 ---
-    comando2(0xD5, 0x80);   // frecuencia de reloj
-    comando2(0xA8, 0x1F);   // multiplexado: 31 = 32 filas
+#endif
+
+esp_err_t pantalla_init(void)
+{
+    iniciar_hardware();
+
+    // --- configuracion del panel ---
+    comando2(0xD5, 0x80);       // frecuencia de reloj
+    comando2(0xA8, ALTO - 1);   // multiplexado: 63 = 64 filas, 31 = 32
     comando2(0xD3, 0x00);   // sin desplazamiento vertical
     comando(0x40);          // primera linea = 0
     comando2(0x20, 0x00);   // direccionamiento horizontal
     comando(0xA1);          // invertir columnas
     comando(0xC8);          // invertir filas
-    comando2(0xDA, 0x02);   // config de pines COM para 128x32
+    comando2(0xDA, ALTO == 64 ? 0x12 : 0x02);   // pines COM: 0x12 (64) o 0x02 (32)
     comando2(0x81, 0x8F);   // contraste
     comando2(0xDB, 0x40);   // nivel VCOMH
     comando(0xA4);          // mostrar el contenido de la RAM
@@ -272,7 +369,7 @@ esp_err_t pantalla_init(void)
 void pantalla_estado(float indice,
                      float temperatura_c, bool temp_valida,
                      int32_t turbidez,
-                     bool alarma,
+                     bool alarma, bool riesgo,
                      const char *estado_red)
 {
     char linea[MAX_CHARS + 1];
@@ -290,7 +387,9 @@ void pantalla_estado(float indice,
     snprintf(linea, sizeof(linea), "TURB   %ld", (long)turbidez);
     pantalla_texto(2, linea);
 
-    if (alarma) {
+    if (riesgo) {
+        pantalla_texto(3, "ALARMA + TEMP ALTA");
+    } else if (alarma) {
         pantalla_texto(3, "*** ALARMA ***");
     } else {
         snprintf(linea, sizeof(linea), "OK  %s",

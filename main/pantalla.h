@@ -13,5 +13,5 @@ void pantalla_mostrar(void);                      // vuelca el buffer
 void pantalla_estado(float indice,
                      float temperatura_c, bool temp_valida,
                      int32_t turbidez,
-                     bool alarma,
+                     bool alarma, bool riesgo,
                      const char *estado_red);

@@ -189,6 +189,10 @@ esp_err_t red_init(void)
     strncpy((char *)cfg.sta.ssid,     ssid, sizeof(cfg.sta.ssid) - 1);
     strncpy((char *)cfg.sta.password, pass, sizeof(cfg.sta.password) - 1);
 
+    // Con MAX_MODEM la radio solo se despierta cada listen_interval
+    // balizas (3 x ~102 ms), en vez de en cada una
+    cfg.sta.listen_interval = 3;
+
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -197,7 +201,10 @@ esp_err_t red_init(void)
     // Baja mucho el consumo y MANTIENE la conexion viva, al
     // contrario que Light Sleep o Deep Sleep, que la romperian
     // y obligarian a reconectar en cada ciclo.
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+    // MIN_MODEM es lo que ESP-IDF ya hace por defecto; MAX_MODEM
+    // duerme mas a cambio de unos cientos de ms de latencia al
+    // recibir atributos, que aqui no importan.
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MAX_MODEM));
 
     ESP_LOGI(TAG, "conectando a '%s'...", ssid);
 

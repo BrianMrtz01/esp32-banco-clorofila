@@ -28,6 +28,7 @@ static const char *TAG = "calib";
 #define DEF_UMBRAL       0.30f
 #define DEF_PERIODO_MS   5000
 #define DEF_TEMP_RIESGO  22.0f
+#define DEF_TURB_REF     0.0f
 
 static calib_t           s_cal;
 static SemaphoreHandle_t s_mtx;
@@ -58,8 +59,14 @@ static esp_err_t guardar_float(const char *clave, float v)
 
 static void leer_float(nvs_handle_t h, const char *clave, float *dst)
 {
+    float  v;
     size_t len = sizeof(float);
-    nvs_get_blob(h, clave, dst, &len);   // si falla, dst no se toca
+
+    // Solo se acepta si existe y tiene el tamano de un float;
+    // si no, dst se queda con el valor por defecto
+    if (nvs_get_blob(h, clave, &v, &len) == ESP_OK && len == sizeof(float)) {
+        *dst = v;
+    }
 }
 
 esp_err_t calibracion_init(void)
@@ -81,6 +88,7 @@ esp_err_t calibracion_init(void)
     s_cal.umbral_alarma = DEF_UMBRAL;
     s_cal.periodo_ms    = DEF_PERIODO_MS;
     s_cal.temp_riesgo   = DEF_TEMP_RIESGO;
+    s_cal.turb_ref      = DEF_TURB_REF;
 
     // 2) si hay algo guardado, lo pisa
     nvs_handle_t h;
@@ -90,14 +98,15 @@ esp_err_t calibracion_init(void)
         leer_float(h, "k",      &s_cal.k);
         leer_float(h, "umbral", &s_cal.umbral_alarma);
         leer_float(h, "trisk",  &s_cal.temp_riesgo);
+        leer_float(h, "tref",   &s_cal.turb_ref);
         nvs_close(h);
     } else {
         ESP_LOGW(TAG, "primer arranque: uso valores por defecto");
     }
 
-    ESP_LOGI(TAG, "cero=%.4f  k=%.4f  umbral=%.3f  periodo=%ld ms  trisk=%.1f C",
+    ESP_LOGI(TAG, "cero=%.4f  k=%.4f  umbral=%.3f  periodo=%ld ms  trisk=%.1f C  tref=%.0f",
              s_cal.cero_base, s_cal.k, s_cal.umbral_alarma,
-             (long)s_cal.periodo_ms, s_cal.temp_riesgo);
+             (long)s_cal.periodo_ms, s_cal.temp_riesgo, s_cal.turb_ref);
 
     return ESP_OK;
 }
@@ -123,6 +132,8 @@ esp_err_t calibracion_set_cero(float v)
 
 esp_err_t calibracion_set_k(float v)
 {
+    if (v < 0.0f) v = 0.0f;   // una k negativa sumaria turbidez en vez de restarla
+
     esp_err_t err = guardar_float("k", v);
     if (err == ESP_OK) {
         xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -135,6 +146,9 @@ esp_err_t calibracion_set_k(float v)
 
 esp_err_t calibracion_set_umbral(float v)
 {
+    if (v < 0.0f) v = 0.0f;   // el indice va de 0 a 1
+    if (v > 1.0f) v = 1.0f;
+
     esp_err_t err = guardar_float("umbral", v);
     if (err == ESP_OK) {
         xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -171,6 +185,20 @@ esp_err_t calibracion_set_temp_riesgo(float v)
     return err;
 }
 
+esp_err_t calibracion_set_turb_ref(float v)
+{
+    if (v < 0.0f) v = 0.0f;
+
+    esp_err_t err = guardar_float("tref", v);
+    if (err == ESP_OK) {
+        xSemaphoreTake(s_mtx, portMAX_DELAY);
+        s_cal.turb_ref = v;
+        xSemaphoreGive(s_mtx);
+        ESP_LOGI(TAG, "nueva referencia de turbidez (agua limpia): %.0f", v);
+    }
+    return err;
+}
+
 esp_err_t calibracion_reset_defaults(void)
 {
     nvs_handle_t h;
@@ -188,6 +216,7 @@ esp_err_t calibracion_reset_defaults(void)
         s_cal.umbral_alarma = DEF_UMBRAL;
         s_cal.periodo_ms    = DEF_PERIODO_MS;
         s_cal.temp_riesgo   = DEF_TEMP_RIESGO;
+        s_cal.turb_ref      = DEF_TURB_REF;
         xSemaphoreGive(s_mtx);
         ESP_LOGW(TAG, "calibracion borrada, vuelta a valores de fabrica");
     }

@@ -86,32 +86,37 @@ static void tarea_procesado(void *arg)
         calibracion_get(&cal);
 
         float bruto = sensores_indice_bruto(&m);
-        float turb  = sensores_turbidez_norm(&m);
+        float turb  = sensores_turbidez_norm(&m, cal.turb_ref);
 
         //  1) quitar el cero del agua limpia   (Muestra A)
         //  2) quitar la turbidez residual      (factor k, Muestra B)
         float indice = bruto - cal.cero_base - (cal.k * turb);
         if (indice < 0.0f) indice = 0.0f;
 
-        // Hacen falta las DOS condiciones: indice alto Y agua
-        // caliente. Exigir ambas reduce mucho los falsos
-        // positivos.
-        bool alarma = (indice > cal.umbral_alarma)
+        // Dos niveles: la alarma solo mira el indice, asi salta con
+        // la Muestra D aunque el agua este a temperatura ambiente.
+        // El riesgo de floracion exige ademas el agua caliente.
+        bool alarma = indice > cal.umbral_alarma;
+        bool riesgo = alarma
                    && m.temp_valida
                    && (m.temperatura_c > cal.temp_riesgo);
 
         ESP_LOGI(TAG,
-            "osc=%4ld R=%4ld V=%4ld turb=%4ld T=%.1fC | bruto=%.4f -> indice=%.4f  %s",
-            (long)m.oscuro, (long)m.rojo, (long)m.verde, (long)m.turbidez,
+            "osc=%4ld R=%4ld V=%4ld turb=%4ld (%.3f) T=%.1fC | bruto=%.4f -> indice=%.4f  %s",
+            (long)m.oscuro, (long)m.rojo, (long)m.verde, (long)m.turbidez, turb,
             m.temperatura_c, bruto, indice,
-            alarma ? "*** ALARMA ***" : "ok");
+            riesgo ? "*** RIESGO ***" : alarma ? "*** ALARMA ***" : "ok");
 
         resultado_t r = {
             .indice         = indice,
             .temperatura_c  = m.temperatura_c,
-            .nir_crudo      = m.verde,
+            .temp_valida    = m.temp_valida,
+            .rojo_crudo     = m.rojo  - m.oscuro,
+            .verde_crudo    = m.verde - m.oscuro,
             .turbidez_cruda = m.turbidez,
+            .turbidez_norm  = turb,
             .alarma         = alarma,
+            .riesgo         = riesgo,
         };
 
         // Cola de longitud 1 con sobrescritura: la telemetria
@@ -161,8 +166,8 @@ static void tarea_oled(void *arg)
         xSemaphoreGive(s_mtx_res);
 
         if (hay) {
-            pantalla_estado(r.indice, r.temperatura_c, true,
-                            r.turbidez_cruda, r.alarma,
+            pantalla_estado(r.indice, r.temperatura_c, r.temp_valida,
+                            r.turbidez_cruda, r.alarma, r.riesgo,
                             red_estado_texto());
         } else {
             char ip[16];

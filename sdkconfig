@@ -385,11 +385,11 @@ CONFIG_PARTITION_TABLE_MD5=y
 # end of Partition Table
 
 #
-# Example Configuration
+# Banco de clorofila
 #
-CONFIG_ESP_WIFI_SSID="myssid"
-CONFIG_ESP_WIFI_PASSWORD="mypassword"
-# end of Example Configuration
+CONFIG_BANCO_TB_HOST="mqtt://eu.thingsboard.cloud"
+CONFIG_BANCO_TB_TOKEN=""
+# end of Banco de clorofila
 
 #
 # Compiler options

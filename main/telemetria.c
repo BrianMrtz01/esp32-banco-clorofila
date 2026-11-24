@@ -9,6 +9,8 @@
 //  motor de reglas de ThingsBoard al ver el valor publicado.
 // ============================================================
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "telemetria.h"
@@ -22,10 +24,11 @@ static const char *TAG = "telem";
 
 #define NS_MQTT "mqtt"
 
-// Valores por defecto. Se pueden cambiar sin recompilar
-// llamando a telemetria_guardar_config().
-#define DEF_HOST  "mqtt://demo.thingsboard.io"
-#define DEF_TOKEN "PON_AQUI_TU_TOKEN"
+// Valores por defecto: salen de menuconfig ("Banco de clorofila").
+// Se pueden cambiar sin recompilar desde la pagina web, que los
+// guarda con telemetria_guardar_config().
+#define DEF_HOST  CONFIG_BANCO_TB_HOST
+#define DEF_TOKEN CONFIG_BANCO_TB_TOKEN
 
 #define TOPIC_TELEMETRIA  "v1/devices/me/telemetry"
 #define TOPIC_ATRIB_SUB   "v1/devices/me/attributes"
@@ -71,8 +74,9 @@ static void aplicar(cJSON *obj)
 {
     cJSON *it;
 
+    // umbral y cero van de 0 a 1: como entero se quedarian en 0
     if ((it = cJSON_GetObjectItem(obj, "umbral")) && cJSON_IsNumber(it))
-        calibracion_set_umbral((int32_t)it->valuedouble);
+        calibracion_set_umbral((float)it->valuedouble);
 
     if ((it = cJSON_GetObjectItem(obj, "k")) && cJSON_IsNumber(it))
         calibracion_set_k((float)it->valuedouble);
@@ -81,7 +85,7 @@ static void aplicar(cJSON *obj)
         calibracion_set_periodo((int32_t)it->valuedouble);
 
     if ((it = cJSON_GetObjectItem(obj, "cero")) && cJSON_IsNumber(it))
-        calibracion_set_cero((int32_t)it->valuedouble);
+        calibracion_set_cero((float)it->valuedouble);
 
     if ((it = cJSON_GetObjectItem(obj, "temp_riesgo")) && cJSON_IsNumber(it))
         calibracion_set_temp_riesgo((float)it->valuedouble);
@@ -164,6 +168,12 @@ esp_err_t telemetria_init(void)
 
     ESP_LOGI(TAG, "broker: %s", host);
 
+    if (token[0] == '\0') {
+        ESP_LOGW(TAG, "sin token de ThingsBoard: ponlo en la pagina web "
+                      "o en menuconfig. No arranco MQTT.");
+        return ESP_ERR_INVALID_STATE;
+    }
+
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri   = host,
         .credentials.username = token,   // ThingsBoard usa el
@@ -190,15 +200,26 @@ esp_err_t telemetria_enviar(const resultado_t *r)
         return ESP_ERR_INVALID_STATE;
     }
 
-    char payload[200];
+    // Si el DS18B20 no respondio no se manda la temperatura: un 0
+    // falso estropearia las graficas y la regla compleja
+    char temp[32] = "";
+    if (r->temp_valida) {
+        snprintf(temp, sizeof(temp), ",\"temperatura\":%.1f", r->temperatura_c);
+    }
+
+    // El indice va de 0 a 1: con un solo decimal se perderia casi todo
+    char payload[256];
     snprintf(payload, sizeof(payload),
-        "{\"indice\":%.1f,\"nir\":%ld,\"turbidez\":%ld,"
-        "\"temperatura\":%.1f,\"alarma\":%s}",
+        "{\"indice\":%.4f,\"rojo\":%ld,\"verde\":%ld,\"turbidez\":%ld,"
+        "\"turbidez_norm\":%.3f%s,\"alarma\":%s,\"riesgo\":%s}",
         r->indice,
-        (long)r->nir_crudo,
+        (long)r->rojo_crudo,
+        (long)r->verde_crudo,
         (long)r->turbidez_cruda,
-        r->temperatura_c,
-        r->alarma ? "true" : "false");
+        r->turbidez_norm,
+        temp,
+        r->alarma ? "true" : "false",
+        r->riesgo ? "true" : "false");
 
     // QoS 1 = "al menos una vez". Mas seguro que QoS 0 para
     // que no se pierda la lectura que dispara la alarma.

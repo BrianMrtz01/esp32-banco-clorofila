@@ -18,4 +18,4 @@ esp_err_t sensores_leer(muestra_t *out);
 void      sensores_ultima(muestra_t *out);
 
 float sensores_indice_bruto(const muestra_t *m);
-float sensores_turbidez_norm(const muestra_t *m);
+float sensores_turbidez_norm(const muestra_t *m, float ref);

@@ -19,6 +19,7 @@
 #include "calibracion.h"
 #include "sensores.h"
 #include "red.h"
+#include "telemetria.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -30,8 +31,8 @@ static const char *TAG = "web";
 static httpd_handle_t s_srv = NULL;
 
 // La pagina se monta en un buffer static (no local) porque la
-// pila de la tarea del servidor es pequena y 3 KB no caben.
-static char s_html[3000];
+// pila de la tarea del servidor es pequena y 4 KB no caben.
+static char s_html[4096];
 
 // ------------------------------------------------------------
 //  Decodifica %20, %2F, + ... de los formularios HTML
@@ -65,14 +66,17 @@ static esp_err_t h_raiz(httpd_req_t *req)
     muestra_t ult;
     sensores_ultima(&ult);
 
+    // La contrasena no se lee: no se devuelve nunca en la pagina
     char ssid[33] = { 0 };
-    char pass[65] = { 0 };
-    red_leer_credenciales(ssid, sizeof(ssid), pass, sizeof(pass));
+    red_leer_credenciales(ssid, sizeof(ssid), NULL, 0);
+
+    char host[96];
+    telemetria_leer_config(host, sizeof(host), NULL, 0);
 
     char ip[16];
     red_ip_texto(ip, sizeof(ip));
 
-    snprintf(s_html, sizeof(s_html),
+    int n = snprintf(s_html, sizeof(s_html),
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Banco de clorofila</title><style>"
@@ -89,7 +93,7 @@ static esp_err_t h_raiz(httpd_req_t *req)
         "<div class='e'>Estado: <b>%s</b><br>IP: %s</div>"
 
         "<div class='e'>Lectura actual<br>"
-        "Rojo: %ld &nbsp; Verde: %ld &nbsp; Turbidez: %ld<br>"
+        "Rojo: %ld &nbsp; Verde: %ld &nbsp; Turbidez: %ld (%.3f)<br>"
         "Indice bruto: <b>%.4f</b></div>"
 
         "<h2>Calibracion asistida</h2>"
@@ -100,11 +104,19 @@ static esp_err_t h_raiz(httpd_req_t *req)
 
         "<h2>Wi-Fi</h2><form method='POST' action='/wifi'>"
         "<label>Red (SSID)</label><input name='ssid' value='%s'>"
-        "<label>Contrasena</label><input name='pass' type='password' value='%s'>"
+        "<label>Contrasena</label><input name='pass' type='password' "
+        "placeholder='vacia = la misma de antes'>"
+        "<button>Guardar y reiniciar</button></form>"
+
+        "<h2>ThingsBoard</h2><form method='POST' action='/tb'>"
+        "<label>Servidor MQTT</label><input name='host' value='%s'>"
+        "<label>Token del dispositivo</label><input name='token' type='password' "
+        "placeholder='vacio = el mismo de antes'>"
         "<button>Guardar y reiniciar</button></form>"
 
         "<h2>Calibracion manual</h2><form method='POST' action='/calib'>"
         "<label>Cero base</label><input name='cero' value='%.4f'>"
+        "<label>Turbidez del agua limpia (ADC)</label><input name='tref' value='%.0f'>"
         "<label>Factor k</label><input name='k' value='%.4f'>"
         "<label>Umbral de alarma (0 a 1)</label><input name='umbral' value='%.3f'>"
         "<label>Periodo de muestreo (ms)</label><input name='periodo' value='%ld'>"
@@ -114,10 +126,16 @@ static esp_err_t h_raiz(httpd_req_t *req)
         "</body></html>",
         red_estado_texto(), ip,
         (long)ult.rojo, (long)ult.verde, (long)ult.turbidez,
+        sensores_turbidez_norm(&ult, cal.turb_ref),
         sensores_indice_bruto(&ult),
-        ssid, pass,
-        cal.cero_base, cal.k, cal.umbral_alarma,
+        ssid,
+        host,
+        cal.cero_base, cal.turb_ref, cal.k, cal.umbral_alarma,
         (long)cal.periodo_ms, cal.temp_riesgo);
+
+    if (n >= (int)sizeof(s_html)) {
+        ESP_LOGW(TAG, "la pagina no cabe en el buffer (%d bytes)", n);
+    }
 
     httpd_resp_set_type(req, "text/html");
     return httpd_resp_sendstr(req, s_html);
@@ -157,6 +175,8 @@ static void volver_a_inicio(httpd_req_t *req)
 // ------------------------------------------------------------
 //  POST /cero   ->  fija el cero con la lectura actual
 //  Se pulsa con la Muestra A (agua destilada) dentro.
+//  Guarda tambien la turbidez del agua limpia, que es la
+//  referencia para normalizar la turbidez.
 // ------------------------------------------------------------
 static esp_err_t h_cero(httpd_req_t *req)
 {
@@ -165,8 +185,10 @@ static esp_err_t h_cero(httpd_req_t *req)
 
     float bruto = sensores_indice_bruto(&m);
     calibracion_set_cero(bruto);
+    calibracion_set_turb_ref((float)m.turbidez);
 
-    ESP_LOGI(TAG, "cero fijado en %.4f", bruto);
+    ESP_LOGI(TAG, "cero fijado en %.4f, turbidez del agua limpia %ld",
+             bruto, (long)m.turbidez);
 
     volver_a_inicio(req);
     return ESP_OK;
@@ -189,8 +211,15 @@ static esp_err_t h_calibrark(httpd_req_t *req)
     calib_t cal;
     calibracion_get(&cal);
 
+    if (cal.turb_ref < 1.0f) {
+        httpd_resp_set_type(req, "text/html");
+        return httpd_resp_sendstr(req,
+            "<meta charset='utf-8'><p>Primero fija el cero con la "
+            "Muestra A (agua destilada). <a href='/'>Volver</a>");
+    }
+
     float bruto = sensores_indice_bruto(&m);
-    float turb  = sensores_turbidez_norm(&m);
+    float turb  = sensores_turbidez_norm(&m, cal.turb_ref);
 
     if (turb < 0.05f) {
         // Sin turbidez apreciable estariamos dividiendo por
@@ -240,6 +269,17 @@ static esp_err_t h_wifi(httpd_req_t *req)
             "<a href='/'>Volver</a>");
     }
 
+    // La pagina no muestra la contrasena guardada: si se deja
+    // vacia y la red es la misma, se conserva la de antes
+    if (pass[0] == '\0') {
+        char ssid_ant[33] = { 0 };
+        char pass_ant[65] = { 0 };
+        red_leer_credenciales(ssid_ant, sizeof(ssid_ant), pass_ant, sizeof(pass_ant));
+        if (strcmp(ssid, ssid_ant) == 0) {
+            strcpy(pass, pass_ant);
+        }
+    }
+
     red_guardar_credenciales(ssid, pass);
     ESP_LOGI(TAG, "nuevas credenciales, reiniciando");
 
@@ -247,6 +287,36 @@ static esp_err_t h_wifi(httpd_req_t *req)
     httpd_resp_sendstr(req,
         "<meta charset='utf-8'><p>Guardado. Reiniciando para "
         "conectarse a la nueva red...");
+
+    xTaskCreate(tarea_reinicio, "reinicio", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
+// ------------------------------------------------------------
+//  POST /tb  ->  servidor y token de ThingsBoard
+// ------------------------------------------------------------
+static esp_err_t h_tb(httpd_req_t *req)
+{
+    char cuerpo[256];
+    if (leer_cuerpo(req, cuerpo, sizeof(cuerpo)) < 0) {
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+
+    char host[96]  = { 0 };
+    char token[48] = { 0 };
+    campo(cuerpo, "host",  host,  sizeof(host));
+    campo(cuerpo, "token", token, sizeof(token));
+
+    // Un campo vacio no se toca
+    telemetria_guardar_config(host[0]  ? host  : NULL,
+                              token[0] ? token : NULL);
+    ESP_LOGI(TAG, "nueva configuracion de ThingsBoard, reiniciando");
+
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_sendstr(req,
+        "<meta charset='utf-8'><p>Guardado. Reiniciando para "
+        "conectarse a ThingsBoard...");
 
     xTaskCreate(tarea_reinicio, "reinicio", 2048, NULL, 5, NULL);
     return ESP_OK;
@@ -266,6 +336,7 @@ static esp_err_t h_calib(httpd_req_t *req)
     char v[24];
 
     if (campo(cuerpo, "cero",    v, sizeof(v))) calibracion_set_cero((float)atof(v));
+    if (campo(cuerpo, "tref",    v, sizeof(v))) calibracion_set_turb_ref((float)atof(v));
     if (campo(cuerpo, "k",       v, sizeof(v))) calibracion_set_k((float)atof(v));
     if (campo(cuerpo, "umbral",  v, sizeof(v))) calibracion_set_umbral((float)atof(v));
     if (campo(cuerpo, "periodo", v, sizeof(v))) calibracion_set_periodo(atol(v));
@@ -305,12 +376,15 @@ esp_err_t servidor_web_iniciar(void)
                             .handler = h_wifi      };
     httpd_uri_t u_calib = { .uri = "/calib",     .method = HTTP_POST,
                             .handler = h_calib     };
+    httpd_uri_t u_tb    = { .uri = "/tb",        .method = HTTP_POST,
+                            .handler = h_tb        };
 
     httpd_register_uri_handler(s_srv, &u_raiz);
     httpd_register_uri_handler(s_srv, &u_cero);
     httpd_register_uri_handler(s_srv, &u_calk);
     httpd_register_uri_handler(s_srv, &u_wifi);
     httpd_register_uri_handler(s_srv, &u_calib);
+    httpd_register_uri_handler(s_srv, &u_tb);
 
     char ip[16];
     red_ip_texto(ip, sizeof(ip));

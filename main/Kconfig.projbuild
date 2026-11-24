@@ -1,14 +1,17 @@
-# put here your custom config value
-menu "Example Configuration"
-config ESP_WIFI_SSID
-    string "WiFi SSID"
-    default "myssid"
-    help
-	SSID (network name) for the example to connect to.
+menu "Banco de clorofila"
 
-config ESP_WIFI_PASSWORD
-    string "WiFi Password"
-    default "mypassword"
+config BANCO_TB_HOST
+    string "Servidor MQTT de ThingsBoard"
+    default "mqtt://eu.thingsboard.cloud"
     help
-	WiFi password (WPA or WPA2) for the example to use.
+        URI del broker MQTT de ThingsBoard. Tambien se puede cambiar
+        desde la pagina web del ESP32 sin recompilar.
+
+config BANCO_TB_TOKEN
+    string "Token de acceso del dispositivo"
+    default ""
+    help
+        Token del dispositivo en ThingsBoard (se usa como usuario MQTT).
+        Tambien se puede cambiar desde la pagina web del ESP32.
+
 endmenu
