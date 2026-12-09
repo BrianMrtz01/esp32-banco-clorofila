@@ -28,7 +28,7 @@
 //        GND VCC SCL SDA), el de los hitos y las fotos
 //    0 = Digilent Pmod OLED por SPI (128x32)
 // ============================================================
-#define PANTALLA_I2C 1
+#define PANTALLA_I2C 0
 
 #if PANTALLA_I2C
 #include "driver/i2c_master.h"
@@ -236,8 +236,38 @@ void pantalla_texto(int fila, const char *txt)
     for (int x = col * ANCHO_CHAR; x < ANCHO; x++) p[x] = 0x00;
 }
 
+// Configuracion del controlador. Se repite cada pocos segundos:
+// si un pico de consumo (el Wi-Fi al arrancar) resetea la
+// pantalla, vuelve a encenderse sola en la siguiente pasada.
+static void configurar_panel(void)
+{
+    comando2(0x8D, 0x14);       // bomba de carga ON
+    comando2(0xD9, 0xF1);       // tiempos de precarga
+    comando2(0xD5, 0x80);       // frecuencia de reloj
+    comando2(0xA8, ALTO - 1);   // multiplexado: 63 = 64 filas, 31 = 32
+    comando2(0xD3, 0x00);       // sin desplazamiento vertical
+    comando(0x40);              // primera linea = 0
+    comando2(0x20, 0x00);       // direccionamiento horizontal
+    comando(0xA1);              // invertir columnas
+    comando(0xC8);              // invertir filas
+    comando2(0xDA, ALTO == 64 ? 0x12 : 0x02);   // pines COM: 0x12 (64) o 0x02 (32)
+    comando2(0x81, 0x8F);       // contraste
+    comando2(0xDB, 0x40);       // nivel VCOMH
+    comando(0xA4);              // mostrar el contenido de la RAM
+    comando(0xA6);              // sin invertir el video
+}
+
 void pantalla_mostrar(void)
 {
+    static int refrescos = 0;
+
+    // Cada 10 refrescos (unos 5 s) se vuelve a configurar y encender
+    if (++refrescos >= 10) {
+        refrescos = 0;
+        configurar_panel();
+        comando(0xAF);
+    }
+
     // Ventana de escritura: columnas 0..127 y todas las paginas
     const uint8_t ventana[] = { 0x21, 0, ANCHO - 1, 0x22, 0, PAGINAS - 1 };
     enviar(ventana, sizeof(ventana), true);
@@ -339,20 +369,7 @@ static void iniciar_hardware(void)
 esp_err_t pantalla_init(void)
 {
     iniciar_hardware();
-
-    // --- configuracion del panel ---
-    comando2(0xD5, 0x80);       // frecuencia de reloj
-    comando2(0xA8, ALTO - 1);   // multiplexado: 63 = 64 filas, 31 = 32
-    comando2(0xD3, 0x00);   // sin desplazamiento vertical
-    comando(0x40);          // primera linea = 0
-    comando2(0x20, 0x00);   // direccionamiento horizontal
-    comando(0xA1);          // invertir columnas
-    comando(0xC8);          // invertir filas
-    comando2(0xDA, ALTO == 64 ? 0x12 : 0x02);   // pines COM: 0x12 (64) o 0x02 (32)
-    comando2(0x81, 0x8F);   // contraste
-    comando2(0xDB, 0x40);   // nivel VCOMH
-    comando(0xA4);          // mostrar el contenido de la RAM
-    comando(0xA6);          // sin invertir el video
+    configurar_panel();
 
     pantalla_limpiar();
     pantalla_mostrar();
