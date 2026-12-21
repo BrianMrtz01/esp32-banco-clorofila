@@ -4,6 +4,7 @@
 ETSI Sistemas Informáticos · Universidad Politécnica de Madrid
 
 ## 1. Grupo: Grupo B
+**Espacio de trabajo:** [SharePoint del grupo](https://upm365.sharepoint.com/:f:/s/SBC26T07/IgBAdBJ5yBPKRKxoXX3uF3ADAXcSsdErNZUzHBQiQCJJGvU?e=bmdeiX)
 
 | Miembro | Nombre y apellidos |
 | --- | --- |
@@ -143,7 +144,7 @@ El LED RGB y la LDR se fijan a ambos lados de un vaso de vidrio, enfrentados y a
 
 ## 7. Casos de uso y vídeos demostrativos
 
-El vídeo general del proyecto se muestra en la defensa; la última columna indica el minuto de cada caso de uso.
+**Vídeo general del proyecto:** [ver en el SharePoint del grupo](https://upm365.sharepoint.com/:f:/s/SBC26T07/IgBAdBJ5yBPKRKxoXX3uF3ADAXcSsdErNZUzHBQiQCJJGvU?e=bmdeiX). La última columna indica el minuto de cada caso de uso.
 
 | ID | Caso de uso | Acción del usuario o evento | Resultado esperado | Vídeo (MM:SS) |
 | --- | --- | --- | --- | :---: |
