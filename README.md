@@ -39,7 +39,8 @@ La calibración (cero con agua limpia y factor de turbidez con agua con sediment
 | Sonda de temperatura sumergible DS18B20 | Analog Devices (Maxim) | DS18B20 | 1 | Temperatura del agua (1-Wire) | ND |
 | LED RGB de 5 mm, cátodo común | — | — | 1 | Emisor de luz roja y verde | ND |
 | Fotorresistencia (LDR, CdS) | — | — | 1 | Detector de la luz transmitida | ND |
-| Resistencias 220 Ω | — | — | 2 | Limitación de corriente del LED rojo y del verde | ND |
+| Resistencia 470 Ω | — | — | 1 | Limitación de corriente del LED rojo | ND |
+| Resistencia 100 Ω | — | — | 1 | Limitación de corriente del LED verde | ND |
 | Resistencias 10 kΩ | — | — | 3 | Divisor de la LDR y divisor del sensor de turbidez (2) | ND |
 | Resistencia 4,7 kΩ | — | — | 1 | Pull-up del bus 1-Wire del DS18B20 | ND |
 | Protoboard | — | — | 2 | Montaje y conexiones | ND |
@@ -121,8 +122,8 @@ El LDR forma un divisor con 10 kΩ a masa (más luz, más tensión). El SEN0189 
 | --- | --- | --- | --- |
 | GPIO36 (SP) | LDR + 10 kΩ a GND | Nodo del divisor | ADC1 canal 0: luz transmitida |
 | GPIO39 (SN) | SEN0189 | Salida, tras el divisor 10 kΩ / 10 kΩ | ADC1 canal 3: turbidez |
-| GPIO25 | LED RGB (rojo) | Ánodo del rojo, con 220 Ω | Emisor rojo |
-| GPIO26 | LED RGB (verde) | Ánodo del verde, con 220 Ω | Emisor verde |
+| GPIO25 | LED RGB (rojo) | Ánodo del rojo, con 470 Ω | Emisor rojo |
+| GPIO26 | LED RGB (verde) | Ánodo del verde, con 100 Ω | Emisor verde |
 | GPIO4 | DS18B20 | Datos, con pull-up de 4,7 kΩ a 3,3 V | 1-Wire: temperatura |
 | GPIO23 | Pmod OLED | SDIN (pin 2) | SPI: datos |
 | GPIO18 | Pmod OLED | SCLK (pin 4) | SPI: reloj |
@@ -164,7 +165,7 @@ El vídeo general del proyecto se muestra en la defensa; la última columna indi
 | Sensores | Sí | LDR y SEN0189 por ADC, DS18B20 por 1-Wire; lecturas en el monitor serie (CU-04) |
 | Actuadores | Sí | LED RGB conmutado por GPIO como emisor del sensor óptico |
 | Plataforma IoT | Sí | Cliente MQTT de ThingsBoard con telemetría y atributos (CU-05) |
-| ↳ Paneles de monitorización de datos | No | Las lecturas se reciben en ThingsBoard; no se ha documentado un panel propio |
+| ↳ Paneles de monitorización de datos | Parcial | Monitorización local en la pantalla OLED y en la web del ESP32; en ThingsBoard se reciben las lecturas, sin un panel propio documentado |
 | ↳ Alarmas y reglas | Sí | El firmware calcula `alarma` y `riesgo`; ThingsBoard genera las alarmas WARNING y CRITICAL (CU-06) |
 | Punto de acceso para configurar Wi-Fi y otros parámetros | Sí | Punto de acceso `BancoClorofila` y servidor web con calibración, Wi-Fi y ThingsBoard (CU-01 a CU-03) |
 | Telegram unidireccional | Sí | Una regla de ThingsBoard reenvía cada alarma a Telegram (CU-06) |
@@ -249,7 +250,7 @@ Medidas hechas todavía **sin caja opaca**, con la luz del aula encendida, y sin
 | Alineación parcial | 1842–1879 | 340–555 | 195–310 | −0,14 a −0,39 |
 | Haz tapado | 1470–1970 | ≈ 0 | ≈ 0 | Indeterminado (salta a ±1) |
 
-Con el haz alineado, el LED aporta más de 1500 cuentas por color, suficiente para medir. La luz ambiente es la mayor fuente de error: el fondo varía entre 1450 y 3780 cuentas según la iluminación y las sombras, por lo que las medidas definitivas se harán dentro de la caja opaca.
+Con el haz alineado, el LED aporta más de 1500 cuentas por color, suficiente para medir. La luz ambiente es la mayor fuente de error: el fondo varía entre 1450 y 3780 cuentas según la iluminación y las sombras, por lo que las medidas definitivas se hicieron dentro de la caja opaca.
 
 ### 9.2. Resultados de las muestras
 
