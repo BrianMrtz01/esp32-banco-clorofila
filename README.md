@@ -87,7 +87,7 @@ Con `osc` (luz ambiente), `R` y `V` (luz con el LED rojo y verde), y `T` (turbid
 R* = max(R − osc, 0)        V* = max(V − osc, 0)
 b  = (V* − R*) / (V* + R*)                      índice bruto, entre −1 y 1
 τ  = clamp((T_ref − T) / T_ref, 0, 1)           turbidez normalizada (el SEN0189 baja con la turbidez)
-I  = max(b − b0 − k·τ, 0)                       índice final
+I  = b − b0 − k·τ                                índice final
 ```
 
 El cero `b0` y la referencia `T_ref` se fijan con agua limpia; el factor `k` se calcula con agua con sedimento. La alarma salta si `I > umbral`; el riesgo de floración, si además la temperatura supera la temperatura de riesgo.

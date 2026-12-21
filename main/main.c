@@ -91,7 +91,7 @@ static void tarea_procesado(void *arg)
         //  1) quitar el cero del agua limpia   (Muestra A)
         //  2) quitar la turbidez residual      (factor k, Muestra B)
         float indice = bruto - cal.cero_base - (cal.k * turb);
-        if (indice < 0.0f) indice = 0.0f;
+        
 
         // Dos niveles: la alarma solo mira el indice, asi salta con
         // la Muestra D aunque el agua este a temperatura ambiente.
