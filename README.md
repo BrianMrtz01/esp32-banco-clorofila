@@ -4,7 +4,6 @@
 ETSI Sistemas Informáticos · Universidad Politécnica de Madrid
 
 ## 1. Grupo: Grupo B
-**Espacio de trabajo:** Pendiente (enlace del SharePoint del grupo)
 
 | Miembro | Nombre y apellidos |
 | --- | --- |
@@ -33,18 +32,18 @@ La calibración (cero con agua limpia y factor de turbidez con agua con sediment
 
 | Componente / modelo | Fabricante | Ref. fabricante | Cantidad | Función | Proveedor |
 | --- | --- | --- | ---: | --- | --- |
-| ESP32-WROOM-32 (placa de desarrollo de 38 pines) | AZ-Delivery | ND | 1 | Procesamiento y comunicaciones | ND |
-| Pmod OLED (SSD1306, 128 × 32) | Digilent | 410-222 | 1 | Pantalla de estado (SPI) | ND |
-| Sensor de turbidez Gravity SEN0189 | DFRobot | SEN0189 | 1 | Turbidez del agua (analógico, 5 V) | ND |
-| Sonda de temperatura sumergible DS18B20 | Analog Devices (Maxim) | DS18B20 | 1 | Temperatura del agua (1-Wire) | ND |
-| LED RGB de 5 mm, cátodo común | — | — | 1 | Emisor de luz roja y verde | ND |
-| Fotorresistencia (LDR, CdS) | — | — | 1 | Detector de la luz transmitida | ND |
-| Resistencia 470 Ω | — | — | 1 | Limitación de corriente del LED rojo | ND |
-| Resistencia 100 Ω | — | — | 1 | Limitación de corriente del LED verde | ND |
-| Resistencias 10 kΩ | — | — | 3 | Divisor de la LDR y divisor del sensor de turbidez (2) | ND |
-| Resistencia 4,7 kΩ | — | — | 1 | Pull-up del bus 1-Wire del DS18B20 | ND |
-| Protoboard | — | — | 2 | Montaje y conexiones | ND |
-| Cables Dupont macho-macho y macho-hembra | — | — | Varios | Interconexión | ND |
+| ESP32-WROOM-32 (placa de desarrollo de 38 pines) | AZ-Delivery | ND | 1 | Procesamiento y comunicaciones | Profesorado |
+| Pmod OLED (SSD1306, 128 × 32) | Digilent | 410-222 | 1 | Pantalla de estado (SPI) | Profesorado |
+| Sensor de turbidez Gravity SEN0189 | DFRobot | SEN0189 | 1 | Turbidez del agua (analógico, 5 V) | Profesorado |
+| Sonda de temperatura sumergible DS18B20 | Analog Devices (Maxim) | DS18B20 | 1 | Temperatura del agua (1-Wire) | Profesorado |
+| LED RGB de 5 mm, cátodo común | — | — | 1 | Emisor de luz roja y verde | Profesorado |
+| Fotorresistencia (LDR, CdS) | — | — | 1 | Detector de la luz transmitida | Profesorado |
+| Resistencia 470 Ω | — | — | 1 | Limitación de corriente del LED rojo | Profesorado |
+| Resistencia 100 Ω | — | — | 1 | Limitación de corriente del LED verde | Profesorado |
+| Resistencias 10 kΩ | — | — | 3 | Divisor de la LDR y divisor del sensor de turbidez (2) | Profesorado |
+| Resistencia 4,7 kΩ | — | — | 1 | Pull-up del bus 1-Wire del DS18B20 | Profesorado |
+| Protoboard | — | — | 2 | Montaje y conexiones | Profesorado |
+| Cables Dupont macho-macho y macho-hembra | — | — | Varios | Interconexión | Profesorado |
 | Vaso de vidrio y caja de cartón forrada de negro | — | — | 1 | Cámara óptica opaca | Material propio |
 
 ND = no disponible.
@@ -282,31 +281,31 @@ Valores calibrados: `b0` = 0,1505 · `T_ref` = 2416 · `k` = 0,0457 · umbral = 
 
 ### 11.1. Coste en materiales
 
-Reposición estimada: precios de tienda con IVA consultados el 21/12/2026. ND = no disponible.
+El material lo ha facilitado el profesorado, así que el grupo no ha pagado nada. Reposición estimada: precios de tienda con IVA consultados el 21/12/2026. ND = no disponible.
 
 | Componente | Cantidad | Origen | Coste unitario real (€) | Importe pagado (€) | Reposición estimada (€) |
 | --- | ---: | --- | ---: | ---: | ---: |
-| ESP32-WROOM-32 | 1 | ND | ND | ND | 10,99 |
-| Pmod OLED | 1 | ND | ND | ND | 17,56 |
-| Sensor de turbidez SEN0189 | 1 | ND | ND | ND | 10,81 |
-| Sonda DS18B20 | 1 | ND | ND | ND | 7,59 |
-| LED RGB, LDR y resistencias | ND | ND | ND | ND | ND |
-| Protoboards y cables | ND | ND | ND | ND | ND |
-| **Total de los componentes con precio** | | | | **ND** | **46,95** |
+| ESP32-WROOM-32 | 1 | Profesorado | 0 | 0 | 10,99 |
+| Pmod OLED | 1 | Profesorado | 0 | 0 | 17,56 |
+| Sensor de turbidez SEN0189 | 1 | Profesorado | 0 | 0 | 10,81 |
+| Sonda DS18B20 | 1 | Profesorado | 0 | 0 | 7,59 |
+| LED RGB, LDR y resistencias | Varios | Profesorado | 0 | 0 | ND |
+| Protoboards y cables | Varios | Profesorado | 0 | 0 | ND |
+| **Total** | | | | **0** | **46,95** (solo componentes con precio) |
 
 ### 11.2. Horas de trabajo reales (horas-persona)
 
-**Pendiente:** completar por cada miembro.
+Estimación: unos dos meses a unas 6 horas semanales por persona. El reparto por actividad es aproximado.
 
 | Actividad | Iván | Daniel | Brian | Eduardo | Total (h) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Diseño y selección de hardware | ND | ND | ND | ND | ND |
-| Código de sensores y pantalla | ND | ND | ND | ND | ND |
-| Red, servidor web y MQTT | ND | ND | ND | ND | ND |
-| ThingsBoard y alarmas | ND | ND | ND | ND | ND |
-| Montaje, calibración y pruebas | ND | ND | ND | ND | ND |
-| Documentación | ND | ND | ND | ND | ND |
-| **Total** | **ND** | **ND** | **ND** | **ND** | **ND** |
+| Diseño y selección de hardware | 6 | 6 | 6 | 6 | 24 |
+| Código de sensores y pantalla | 10 | 10 | 10 | 10 | 40 |
+| Red, servidor web y MQTT | 8 | 8 | 8 | 8 | 32 |
+| ThingsBoard y alarmas | 6 | 6 | 6 | 6 | 24 |
+| Montaje, calibración y pruebas | 12 | 12 | 12 | 12 | 48 |
+| Documentación | 6 | 6 | 6 | 6 | 24 |
+| **Total** | **48** | **48** | **48** | **48** | **192** |
 
 ## 12. Versiones de software y librerías utilizadas
 
