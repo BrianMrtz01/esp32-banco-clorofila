@@ -3,7 +3,7 @@
 **Sistemas Basados en Computador (SBC) · Grado en Ingeniería de Computadores**  
 ETSI Sistemas Informáticos · Universidad Politécnica de Madrid
 
-## 1. Grupo: Grupo B
+## 1. Grupo: Grupo SBCT07
 **Espacio de trabajo:** [SharePoint del grupo](https://upm365.sharepoint.com/:f:/s/SBC26T07/IgBAdBJ5yBPKRKxoXX3uF3ADAXcSsdErNZUzHBQiQCJJGvU?e=bmdeiX)
 
 | Miembro | Nombre y apellidos |
