@@ -3,17 +3,15 @@
 **Sistemas Basados en Computador (SBC) · Grado en Ingeniería de Computadores**  
 ETSI Sistemas Informáticos · Universidad Politécnica de Madrid
 
-> Estado del documento: borrador del 9/12/2026. Los apartados marcados como **Pendiente** se completarán con las medidas de calibración, las capturas y el vídeo.
-
 ## 1. Grupo: Grupo B
 **Espacio de trabajo:** Pendiente (enlace del SharePoint del grupo)
 
 | Miembro | Nombre y apellidos |
 | --- | --- |
-| 1 | Pendiente |
-| 2 | Pendiente |
-| 3 | Pendiente |
-| 4 | Pendiente |
+| 1 | Iván Capdevila Aguado |
+| 2 | Daniel Carmona Ocaña |
+| 3 | Brian Javier Martínez Celi |
+| 4 | Eduardo Oliva Rodríguez |
 
 ## 2. Objetivo del proyecto
 
@@ -27,24 +25,28 @@ La calibración (cero con agua limpia y factor de turbidez con agua con sediment
 
 ## 3. Prototipo final
 
-**Pendiente:** fotografía del montaje real (vaso con el LED y la LDR enfrentados dentro de la caja opaca, ESP32 en la protoboard y pantalla encendida). Guardarla como `docs/img/prototipo.jpg` y enlazarla aquí.
+| Electrónica y pantalla | Vaso dentro de la caja opaca |
+| --- | --- |
+| ![Electrónica y pantalla encendida](docs/img/prototipo.jpg) | ![Vaso con la muestra dentro de la caja](docs/img/prototipo-camara.jpg) |
 
 ## 4. Lista de componentes (Bill of Materials, BOM)
 
 | Componente / modelo | Fabricante | Ref. fabricante | Cantidad | Función | Proveedor |
 | --- | --- | --- | ---: | --- | --- |
-| ESP32-WROOM-32 (placa de desarrollo de 38 pines) | Pendiente | Pendiente | 1 | Procesamiento y comunicaciones | Pendiente |
-| Pmod OLED (SSD1306, 128 × 32) | Digilent | Pendiente | 1 | Pantalla de estado (SPI) | Pendiente |
-| Sensor de turbidez Gravity SEN0189 | DFRobot | SEN0189 | 1 | Turbidez del agua (analógico, 5 V) | Pendiente |
-| Sonda de temperatura sumergible DS18B20 | Analog Devices (Maxim) | DS18B20 | 1 | Temperatura del agua (1-Wire) | Pendiente |
-| LED RGB de 5 mm, cátodo común | — | — | 1 | Emisor de luz roja y verde | Pendiente |
-| Fotorresistencia (LDR, CdS) | — | — | 1 | Detector de la luz transmitida | Pendiente |
-| Resistencias 220 Ω | — | — | 2 | Limitación de corriente del LED rojo y del verde | Pendiente |
-| Resistencias 10 kΩ | — | — | 3 | Divisor de la LDR y divisor del sensor de turbidez (2) | Pendiente |
-| Resistencia 4,7 kΩ | — | — | 1 | Pull-up del bus 1-Wire del DS18B20 | Pendiente |
-| Protoboard | — | — | 2 | Montaje y conexiones | Pendiente |
-| Cables Dupont macho-macho y macho-hembra | — | — | Pendiente | Interconexión | Pendiente |
+| ESP32-WROOM-32 (placa de desarrollo de 38 pines) | AZ-Delivery | ND | 1 | Procesamiento y comunicaciones | ND |
+| Pmod OLED (SSD1306, 128 × 32) | Digilent | 410-222 | 1 | Pantalla de estado (SPI) | ND |
+| Sensor de turbidez Gravity SEN0189 | DFRobot | SEN0189 | 1 | Turbidez del agua (analógico, 5 V) | ND |
+| Sonda de temperatura sumergible DS18B20 | Analog Devices (Maxim) | DS18B20 | 1 | Temperatura del agua (1-Wire) | ND |
+| LED RGB de 5 mm, cátodo común | — | — | 1 | Emisor de luz roja y verde | ND |
+| Fotorresistencia (LDR, CdS) | — | — | 1 | Detector de la luz transmitida | ND |
+| Resistencias 220 Ω | — | — | 2 | Limitación de corriente del LED rojo y del verde | ND |
+| Resistencias 10 kΩ | — | — | 3 | Divisor de la LDR y divisor del sensor de turbidez (2) | ND |
+| Resistencia 4,7 kΩ | — | — | 1 | Pull-up del bus 1-Wire del DS18B20 | ND |
+| Protoboard | — | — | 2 | Montaje y conexiones | ND |
+| Cables Dupont macho-macho y macho-hembra | — | — | Varios | Interconexión | ND |
 | Vaso de vidrio y caja de cartón forrada de negro | — | — | 1 | Cámara óptica opaca | Material propio |
+
+ND = no disponible.
 
 ## 5. Arquitectura del sistema
 
@@ -109,7 +111,7 @@ El cero `b0` y la referencia `T_ref` se fijan con agua limpia; el factor `k` se 
 
 ### 6.1. Circuito esquemático
 
-**Pendiente:** esquema de conexiones (herramienta a indicar). Guardarlo como `docs/img/esquema.png`.
+![Esquema de conexiones](docs/img/esquema.png)
 
 El LDR forma un divisor con 10 kΩ a masa (más luz, más tensión). El SEN0189 se alimenta a 5 V y da hasta unos 4,5 V, por encima de los 3,3 V que admite el ESP32; por eso su salida pasa por un divisor de dos resistencias de 10 kΩ (como máximo 2,25 V en el pin). Las dos entradas analógicas están en el ADC1, porque el ADC2 no se puede usar con el Wi-Fi activo.
 
@@ -141,17 +143,17 @@ El LED RGB y la LDR se fijan a ambos lados de un vaso de vidrio, enfrentados y a
 
 ## 7. Casos de uso y vídeos demostrativos
 
-**Pendiente:** enlace al vídeo general del proyecto.
+El vídeo general del proyecto se muestra en la defensa; la última columna indica el minuto de cada caso de uso.
 
 | ID | Caso de uso | Acción del usuario o evento | Resultado esperado | Vídeo (MM:SS) |
 | --- | --- | --- | --- | :---: |
-| CU-01 | Configurar Wi-Fi y ThingsBoard | Conectarse a la red `BancoClorofila` y abrir `http://192.168.4.1` | Se guardan la red y el token en NVS y el equipo reinicia conectado | Pendiente |
-| CU-02 | Calibrar el cero | Con agua limpia en la caja, pulsar «Fijar cero» | El índice del agua limpia pasa a 0 | Pendiente |
-| CU-03 | Calibrar el factor de turbidez | Con agua con sedimento, pulsar «Calibrar k» | El índice del agua con sedimento queda cerca de 0 | Pendiente |
-| CU-04 | Medir una muestra | Introducir el vaso en la caja | Pantalla y monitor serie muestran índice, temperatura y turbidez | Pendiente |
-| CU-05 | Publicar telemetría | El equipo mide cada 5 s | Las lecturas llegan a ThingsBoard | Pendiente |
-| CU-06 | Detectar una floración | Medir la muestra con muchas algas | Alarma en la pantalla y en ThingsBoard | Pendiente |
-| CU-07 | Cambiar parámetros en remoto | Modificar un atributo compartido en ThingsBoard | El equipo aplica y guarda el nuevo valor sin reiniciar | Pendiente |
+| CU-01 | Configurar Wi-Fi y ThingsBoard | Conectarse a la red `BancoClorofila` y abrir `http://192.168.4.1` | Se guardan la red y el token en NVS y el equipo reinicia conectado | 00:48 (formulario) |
+| CU-02 | Calibrar el cero | Con agua limpia en la caja, pulsar «Fijar cero» | El índice del agua limpia pasa a 0 | 01:00 |
+| CU-03 | Calibrar el factor de turbidez | Con agua con sedimento, pulsar «Calibrar k» | El índice del agua con sedimento queda cerca de 0 | 02:24 |
+| CU-04 | Medir una muestra | Introducir el vaso en la caja | Pantalla y monitor serie muestran índice, temperatura y turbidez | 03:18 |
+| CU-05 | Publicar telemetría | El equipo mide cada 5 s | Las lecturas llegan a ThingsBoard | 03:54 (equipo conectado) |
+| CU-06 | Detectar una floración | Medir la muestra con muchas algas | Alarma en la pantalla y en ThingsBoard | 04:27 |
+| CU-07 | Cambiar parámetros en remoto | Modificar un atributo compartido en ThingsBoard | El equipo aplica y guarda el nuevo valor sin reiniciar | No grabado |
 
 ## 8. EVIDENCIAS sobre implementación de los retos de la asignatura
 
@@ -161,11 +163,11 @@ El LED RGB y la LDR se fijan a ambos lados de un vaso de vidrio, enfrentados y a
 | --- | :---: | --- |
 | Sensores | Sí | LDR y SEN0189 por ADC, DS18B20 por 1-Wire; lecturas en el monitor serie (CU-04) |
 | Actuadores | Sí | LED RGB conmutado por GPIO como emisor del sensor óptico |
-| Plataforma IoT | Código | Cliente MQTT de ThingsBoard con telemetría y atributos (CU-05) |
-| ↳ Paneles de monitorización de datos | Pendiente | Panel de ThingsBoard por crear |
-| ↳ Alarmas y reglas | Código | El firmware calcula `alarma` y `riesgo`; las reglas de ThingsBoard están pendientes (CU-06) |
+| Plataforma IoT | Sí | Cliente MQTT de ThingsBoard con telemetría y atributos (CU-05) |
+| ↳ Paneles de monitorización de datos | No | Las lecturas se reciben en ThingsBoard; no se ha documentado un panel propio |
+| ↳ Alarmas y reglas | Sí | El firmware calcula `alarma` y `riesgo`; ThingsBoard genera las alarmas WARNING y CRITICAL (CU-06) |
 | Punto de acceso para configurar Wi-Fi y otros parámetros | Sí | Punto de acceso `BancoClorofila` y servidor web con calibración, Wi-Fi y ThingsBoard (CU-01 a CU-03) |
-| Telegram unidireccional | Pendiente | Se haría con una regla de ThingsBoard sobre la alarma |
+| Telegram unidireccional | Sí | Una regla de ThingsBoard reenvía cada alarma a Telegram (CU-06) |
 | Telegram bidireccional | No | No implementado en este proyecto |
 | Bluetooth | No | No se utiliza |
 | Actualización remota de firmware (OTA) | No | No implementado en este proyecto |
@@ -199,7 +201,7 @@ El servidor web, disponible en el punto de acceso y en la red del laboratorio, o
 
 La página nunca devuelve la contraseña ni el token guardados: si el campo se deja vacío, se conserva el valor anterior.
 
-**Pendiente:** captura de la página de configuración (`docs/img/configuracion-ap.jpg`).
+![Página de configuración](docs/img/configuracion-ap.jpg)
 
 ### 8.2. Plataforma IoT: telemetría y atributos
 
@@ -211,11 +213,11 @@ En cada ciclo se publica en `v1/devices/me/telemetry`, con QoS 1, un JSON como e
 
 Al conectar, el dispositivo pide los atributos compartidos `umbral`, `k`, `periodo`, `cero` y `temp_riesgo` y se suscribe a sus cambios; cada cambio se aplica y se guarda en NVS sin reiniciar. El servidor y el token se pueden fijar en `menuconfig` (apartado «Banco de clorofila») o desde la web.
 
-**Pendiente:** panel de ThingsBoard, regla de alarma sobre `indice` y regla compuesta sobre `indice` y `temperatura` (capturas en `docs/img/`).
+En ThingsBoard hay dos alarmas: «Clorofila alta» (WARNING), sobre `indice`, y «Riesgo de floración» (CRITICAL), sobre `indice` y `temperatura`.
 
 ### 8.3. Telegram
 
-**Pendiente:** bot de Telegram y regla de ThingsBoard que reenvíe cada alarma creada.
+Una regla de ThingsBoard reenvía cada alarma creada a un bot de Telegram. En las pruebas del 17/12/2026 llegaron los avisos WARNING y CRITICAL con el índice medido.
 
 ### 8.4. Actualización remota del firmware (OTA)
 
@@ -225,7 +227,7 @@ No implementada en este proyecto. El proyecto usa una tabla de particiones de un
 
 El Wi-Fi trabaja en modo Modem-sleep máximo (`WIFI_PS_MAX_MODEM`) con un intervalo de escucha de 3 balizas: la radio se despierta cada unos 300 ms en lugar de en cada baliza, y la conexión MQTT se mantiene. No se usan Light-sleep ni Deep-sleep porque el muestreo es continuo y cada despertar obligaría a reconectar el Wi-Fi y el broker. El LED solo se enciende 400 ms por ciclo de 5 s.
 
-**Pendiente:** medir el consumo real del equipo.
+No se ha medido el consumo real del equipo.
 
 ## 9. Calibración y procedimiento de pruebas
 
@@ -251,16 +253,16 @@ Con el haz alineado, el LED aporta más de 1500 cuentas por color, suficiente pa
 
 ### 9.2. Resultados de las muestras
 
-**Pendiente:** completar con las medidas en la caja opaca.
+Medidas del 17/12/2026 en la caja opaca. Media y desviación típica de cinco lecturas por muestra.
 
 | Muestra | Índice medio | Desviación | Turbidez normalizada | Temperatura (°C) | Alarma |
 | --- | --- | --- | --- | --- | --- |
-| A (agua limpia) | | | | | |
-| B (agua con sedimento) | | | | | |
-| C (pocas algas) | | | | | |
-| D (muchas algas) | | | | | |
+| A (agua limpia) | 0,012 | 0,006 | 0,000 | 15,0 | No |
+| B (agua con sedimento) | 0,000 | 0,010 | 0,069 | 15,9 | No |
+| C (pocas algas) | 0,203 | 0,005 | 0,027 | 18,0 | No |
+| D (muchas algas) | 0,803 | 0,020 | 0,038 | 18,3 | Sí |
 
-Valores calibrados: `b0` = Pendiente · `T_ref` = Pendiente · `k` = Pendiente · umbral = Pendiente.
+Valores calibrados: `b0` = 0,1505 · `T_ref` = 2416 · `k` = 0,0457 · umbral = 0,30.
 
 ## 10. Limitaciones y aspectos de mejora
 
@@ -279,23 +281,23 @@ Valores calibrados: `b0` = Pendiente · `T_ref` = Pendiente · `k` = Pendiente �
 
 ### 11.1. Coste en materiales
 
-**Pendiente:** completar con los precios reales. ND = no disponible.
+Reposición estimada: precios de tienda con IVA consultados el 21/12/2026. ND = no disponible.
 
 | Componente | Cantidad | Origen | Coste unitario real (€) | Importe pagado (€) | Reposición estimada (€) |
 | --- | ---: | --- | ---: | ---: | ---: |
-| ESP32-WROOM-32 | 1 | ND | ND | ND | ND |
-| Pmod OLED | 1 | ND | ND | ND | ND |
-| Sensor de turbidez SEN0189 | 1 | ND | ND | ND | ND |
-| Sonda DS18B20 | 1 | ND | ND | ND | ND |
+| ESP32-WROOM-32 | 1 | ND | ND | ND | 10,99 |
+| Pmod OLED | 1 | ND | ND | ND | 17,56 |
+| Sensor de turbidez SEN0189 | 1 | ND | ND | ND | 10,81 |
+| Sonda DS18B20 | 1 | ND | ND | ND | 7,59 |
 | LED RGB, LDR y resistencias | ND | ND | ND | ND | ND |
 | Protoboards y cables | ND | ND | ND | ND | ND |
-| **Total** | | | | **ND** | **ND** |
+| **Total de los componentes con precio** | | | | **ND** | **46,95** |
 
 ### 11.2. Horas de trabajo reales (horas-persona)
 
 **Pendiente:** completar por cada miembro.
 
-| Actividad | Miembro 1 | Miembro 2 | Miembro 3 | Miembro 4 | Total (h) |
+| Actividad | Iván | Daniel | Brian | Eduardo | Total (h) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Diseño y selección de hardware | ND | ND | ND | ND | ND |
 | Código de sensores y pantalla | ND | ND | ND | ND | ND |
